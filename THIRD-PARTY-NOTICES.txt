@@ -1,1 +1,12 @@
-vintagefs for Mavericks contains no third-party code.
+vintagefs for Mavericks contains libhfs, from hfsutils 3.2.6
+(https://ftp.mars.org/hfs/hfsutils-3.2.6.tar.gz), with the changes in patches/hfsutils/.
+
+ libhfs - library for reading and writing Macintosh HFS volumes
+ Copyright (C) 1996-1998 Robert Leslie
+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 2 of the License, or
+ (at your option) any later version.
+
+ The GNU General Public License, version 2, is in LICENSE.

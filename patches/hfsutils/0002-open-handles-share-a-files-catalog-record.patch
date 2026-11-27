@@ -1,0 +1,225 @@
+libhfs: open handles on one file share its catalog record
+
+Each hfs_open made a handle with its own copy of the file's catalog record (sizes, extents, Finder info),
+written back on close. With the same file open twice, as a filesystem server sees it, the last handle to
+close wrote back a stale record and lost the other's writes. Upstream's TODO lists "opening same file
+multiple times" and "performing directory manipulations on open files"; FuseHFS's forks found the same
+bug and fixed it differently (one shared handle, refcounted).
+
+Here every handle keeps its own position and fork, and each change to one handle's record (write,
+truncate, setfork, fsetattr, close) is copied to the others (f_share). A new handle starts from an open
+one's record (f_sibling). hfs_setattr by path updates open handles too; hfs_rename moves them with
+the file; hfs_delete refuses an open file with EBUSY, since it would free blocks still in use.
+diff --git a/libhfs/file.c b/libhfs/file.c
+index 3fcc435..aa652f0 100644
+--- a/libhfs/file.c
++++ b/libhfs/file.c
+@@ -487,6 +487,61 @@ fail:
+   return -1;
+ }
+ 
++/*
++ * NAME:	file->sibling()
++ * DESCRIPTION:	return another open handle on the same file, or 0
++ */
++hfsfile *f_sibling(hfsfile *file)
++{
++  hfsfile *other;
++
++  for (other = file->vol->files; other; other = other->next)
++    {
++      if (other != file &&
++	  other->cat.u.fil.filFlNum == file->cat.u.fil.filFlNum)
++	return other;
++    }
++
++  return 0;
++}
++
++/*
++ * NAME:	file->share()
++ * DESCRIPTION:	give every other open handle on this file this one's catalog
++ *		record, so no handle later writes back a stale one
++ */
++void f_share(hfsfile *file)
++{
++  hfsfile *other;
++
++  for (other = file->vol->files; other; other = other->next)
++    {
++      unsigned long *lglen;
++
++      if (other == file ||
++	  other->cat.u.fil.filFlNum != file->cat.u.fil.filFlNum)
++	continue;
++
++      other->cat   = file->cat;
++      other->parid = file->parid;
++      strcpy(other->name, file->name);
++      other->flags = (other->flags & ~HFS_FILE_UPDATE_CATREC) |
++	(file->flags & HFS_FILE_UPDATE_CATREC);
++
++      /* restart the extent cache from the shared record, keeping the
++	 handle's position (clamped, if the file shrank) */
++
++      memcpy(&other->ext, other->fork == fkData ?
++	     &other->cat.u.fil.filExtRec : &other->cat.u.fil.filRExtRec,
++	     sizeof(ExtDataRec));
++      other->fabn = 0;
++
++      f_getptrs(other, 0, &lglen, 0);
++      if (other->pos > *lglen)
++	other->pos = *lglen;
++    }
++}
++
+ /*
+  * NAME:	file->flush()
+  * DESCRIPTION:	flush all pending changes to an open file
+diff --git a/libhfs/file.h b/libhfs/file.h
+index 8bd66bb..12a0b7e 100644
+--- a/libhfs/file.h
++++ b/libhfs/file.h
+@@ -43,3 +43,6 @@ long f_alloc(hfsfile *);
+ 
+ int f_trunc(hfsfile *);
+ int f_flush(hfsfile *);
++
++hfsfile *f_sibling(hfsfile *);
++void f_share(hfsfile *);
+diff --git a/libhfs/hfs.c b/libhfs/hfs.c
+index f674cce..2aa212d 100644
+--- a/libhfs/hfs.c
++++ b/libhfs/hfs.c
+@@ -751,11 +751,20 @@ hfsfile *hfs_open(hfsvol *vol, const char *path)
+   file->vol   = vol;
+   file->flags = 0;
+ 
+-  f_selectfork(file, fkData);
+-
+   file->prev = 0;
+   file->next = vol->files;
+ 
++  /* a file already open elsewhere: start from that handle's record */
++
++  {
++    hfsfile *other = f_sibling(file);
++
++    if (other)
++      file->cat = other->cat;
++  }
++
++  f_selectfork(file, fkData);
++
+   if (vol->files)
+     vol->files->prev = file;
+ 
+@@ -779,6 +788,8 @@ int hfs_setfork(hfsfile *file, int fork)
+   if (f_trunc(file) == -1)
+     result = -1;
+ 
++  f_share(file);
++
+   f_selectfork(file, fork ? fkRsrc : fkData);
+ 
+   return result;
+@@ -915,9 +926,12 @@ unsigned long hfs_write(hfsfile *file, const void *buf, unsigned long len)
+ 	*lglen = file->pos;
+     }
+ 
++  f_share(file);
++
+   return len;
+ 
+ fail:
++  f_share(file);
+   return -1;
+ }
+ 
+@@ -943,6 +957,8 @@ int hfs_truncate(hfsfile *file, unsigned long len)
+ 
+       if (file->pos > len)
+ 	file->pos = len;
++
++      f_share(file);
+     }
+ 
+   return 0;
+@@ -1009,6 +1025,8 @@ int hfs_close(hfsfile *file)
+       f_flush(file) == -1)
+     result = -1;
+ 
++  f_share(file);
++
+   if (file->prev)
+     file->prev->next = file->next;
+   if (file->next)
+@@ -1074,6 +1092,17 @@ int hfs_setattr(hfsvol *vol, const char *path, const hfsdirent *ent)
+ 
+   r_packdirent(&data, ent);
+ 
++  if (data.cdrType == cdrFilRec)
++    {
++      hfsfile *file;
++
++      for (file = vol->files; file; file = file->next)
++	{
++	  if (file->cat.u.fil.filFlNum == data.u.fil.filFlNum)
++	    r_packdirent(&file->cat, ent);
++	}
++    }
++
+   return v_putcatrec(&data, &n);
+ 
+ fail:
+@@ -1093,6 +1122,8 @@ int hfs_fsetattr(hfsfile *file, const hfsdirent *ent)
+ 
+   file->flags |= HFS_FILE_UPDATE_CATREC;
+ 
++  f_share(file);
++
+   return 0;
+ 
+ fail:
+@@ -1207,6 +1238,18 @@ int hfs_delete(hfsvol *vol, const char *path)
+   if (vol->flags & HFS_VOL_READONLY)
+     ERROR(EROFS, 0);
+ 
++  /* its blocks would be freed under an open handle still using them */
++
++  {
++    hfsfile *open;
++
++    for (open = vol->files; open; open = open->next)
++      {
++	if (open->cat.u.fil.filFlNum == file.cat.u.fil.filFlNum)
++	  ERROR(EBUSY, "file is open");
++      }
++  }
++
+   /* free allocation blocks */
+ 
+   file.vol   = vol;
+@@ -1414,6 +1457,22 @@ int hfs_rename(hfsvol *vol, const char *srcpath, const char *dstpath)
+ 	goto fail;
+     }
+ 
++  /* open handles on a renamed file follow it */
++
++  if (! isdir)
++    {
++      hfsfile *file;
++
++      for (file = vol->files; file; file = file->next)
++	{
++	  if (file->cat.u.fil.filFlNum == src.u.fil.filFlNum)
++	    {
++	      file->parid = dstid;
++	      strcpy(file->name, dstname);
++	    }
++	}
++    }
++
+ done:
+   return 0;
+ 

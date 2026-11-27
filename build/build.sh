@@ -1,7 +1,7 @@
 #!/bin/sh
 # platform: host-agnostic -- cross-builds for Mac OS X 10.9 (x86_64) on a modern Mac or Linux, natively on 10.9
 # usage: build.sh [lib|plugin]...   (default: lib); out of tree, into BUILD_DIR (default $MAVERICKS_BUILD_ROOT/vintagefs-109)
-#        lib    BUILD_DIR/libvimg.a
+#        lib    BUILD_DIR/libvimg.a (libvimg and libhfs)
 #        plugin BUILD_DIR/VintageImages.plugin (VF_TRACE=1: every slot call logged to syslog)
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +17,13 @@ lib() {
   for s in "$R"/src/*.c; do
     o="$B/obj/$(basename "$s" .c).o"
     $CC -std=c11 -D_DARWIN_C_SOURCE -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter -c "$s" -o "$o"; objs="$objs $o"
+  done
+  eval "$(sh "$R/build/hfsutils.sh" flags)"
+  # platform: libhfs is hfsutils' 1998 C, built as upstream wrote it: its warnings off, never -Werror
+  for s in $VF_HFS_SRCS; do
+    o="$B/obj/hfs-$(basename "$s" .c).o"
+    # shellcheck disable=SC2086
+    $CC -std=gnu99 -D_DARWIN_C_SOURCE -O2 -g -w $VF_HFS_CFLAGS -c "$s" -o "$o"; objs="$objs $o"
   done
   rm -f "$B/libvimg.a"
   # shellcheck disable=SC2086

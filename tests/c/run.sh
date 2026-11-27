@@ -20,12 +20,23 @@ case "$(uname -s):${VF_SANITIZE:-0}" in
   *) echo "run.sh: VF_SANITIZE=1 needs a Mac: clang22 ships no sanitizer runtimes" >&2; exit 2 ;;
 esac
 SRCS="$(ls "$R"/src/*.c 2>/dev/null || :)"
+eval "$(sh "$R/build/hfsutils.sh" flags)"
+# platform: libhfs and hfsck are hfsutils' 1998 C, built as upstream wrote it: their warnings off, never -Werror
+H="$B/libhfs"; mkdir -p "$H"; HOBJS=""
+for s in $VF_HFS_SRCS; do
+  o="$H/$(basename "$s" .c).o"
+  # shellcheck disable=SC2086
+  $CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFS_CFLAGS -c "$s" -o "$o"; HOBJS="$HOBJS $o"
+done
+# shellcheck disable=SC2086
+$CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS $VF_HFSCK_SRCS $HOBJS -o "$B/hfsck"
+VF_HFSCK="$B/hfsck"; export VF_HFSCK
 tests="$*"; [ -n "$tests" ] || tests="$(cd "$R/tests/c" && ls test_*.c | sed 's/\.c$//')"
 fail=0
 for t in $tests; do
   # shellcheck disable=SC2086
   if $CC -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
-       -I"$R/src" "$R/tests/c/$t.c" $SRCS -lpthread -o "$B/$t" 2> "$B/$t.build.log"; then
+       -I"$R/src" -I"$VF_HFS_INC" "$R/tests/c/$t.c" $SRCS $HOBJS -lpthread -o "$B/$t" 2> "$B/$t.build.log"; then
     "$B/$t" "$R/tests/fixtures" || fail=1
   else
     cat "$B/$t.build.log" >&2; echo "FAIL: $t did not build" >&2; fail=1

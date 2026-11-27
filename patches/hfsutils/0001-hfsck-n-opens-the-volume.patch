@@ -1,0 +1,22 @@
+hfsck -n: open the volume read-only
+
+Without -n, hfsck opens the volume read-write (falling back to read-only); with -n it opened nothing,
+leaving result uninitialised, so every check failed with "Input/output error". vintagefs found this by
+running hfsck -n over its test images.
+diff --git a/hfsck/main.c b/hfsck/main.c
+index b963610..24df505 100644
+--- a/hfsck/main.c
++++ b/hfsck/main.c
+@@ -183,6 +183,12 @@ int main(int argc, char *argv[])
+ 	  suid_disable();
+ 	}
+     }
++  else
++    {
++      suid_enable();
++      result = v_open(&vol, path, HFS_MODE_RDONLY);
++      suid_disable();
++    }
+ 
+   if (result == -1)
+     {

@@ -1,0 +1,26 @@
+libhfs: a write that runs out of space reports what it wrote
+
+hfs_write returned -1 when the volume filled part-way through, though the blocks before that point
+were written and the file had grown to hold them, so the caller could not tell how much landed.
+Upstream's TODO says it: "volume full: hfs_write() should return bytes written < len". Now it returns
+the count written, and the next write fails with ENOSPC.
+
+diff --git a/libhfs/hfs.c b/libhfs/hfs.c
+index 1884e29..b32f899 100644
+--- a/libhfs/hfs.c
++++ b/libhfs/hfs.c
+@@ -934,6 +934,14 @@ unsigned long hfs_write(hfsfile *file, const void *buf, unsigned long len)
+   return len;
+ 
+ fail:
++  /* what was written stays written: report it, and the next write fails */
++
++  if (count < len && f_flush(file) == 0)
++    {
++      f_share(file);
++      return len - count;
++    }
++
+   f_share(file);
+   return -1;
+ }

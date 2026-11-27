@@ -7,6 +7,7 @@ own upstream: the plug-in and libvimg are Mavergreen code, versioned `YYYYMMDD.N
 |---|---|---|
 | clang22, the compiler and linker | `components/clang22/version`, `components/clang22/linux-sha256` | ✅ Renovate (`github-releases`); the PR says how to move `linux-sha256`. A new release |
 | The ADC decoder, `src/adc.c`, Mavergreen code copied from dmg-codecs's `src/adc.c` | this repo | ❌ untrackable as yet: a hand copy; a fix to either copy is made to both, until the two products share a home for it (a library in shipyard or Recaulk) |
+| libhfs, from hfsutils 3.2.6 (Robert Leslie, GPL-2.0-or-later), with `patches/hfsutils/*.patch` | `components/hfsutils/url`, `components/hfsutils/version`, `components/hfsutils/sha256` | ❌ untrackable: ftp.mars.org has no Renovate datasource, and upstream has not released since 1998, so fixes are this repo's patches. Exit: a tracked mirror, or a family home for libhfs if another product needs it |
 | MacOSX10.9 SDK, stevedore, packaging helpers | `Mavergreen/shipyard@v1` | ✅ Renovate's github-actions manager; `@v1` moves without a pin change |
 
 No upstream release notes: vintagefs is its own upstream.
@@ -22,6 +23,7 @@ shipped, and CI does not use it. It goes away when clang22 carries compiler-rt's
 
 - upstream: UPSTREAM_VERSION
 - clang22: components/clang22/version
+- hfsutils: components/hfsutils/version
 
 ## Conformance deviations
 
