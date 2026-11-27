@@ -257,8 +257,32 @@ static void clean_bit_rules(void) {
   unlink(img);
 }
 
+/* modification times: set, left alone, or now, in both encodings FUSE may use (macOS's -1/-2 and Linux's) */
+static void times(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st;
+  CHECK_EQ(hfsfs_create(fs, "/t", &fh), 0); hfsfs_release(fs, fh);
+  struct timespec tv[2] = { { 0, 0 }, { 1000000000, 0 } };   /* 2001-09-09 */
+  CHECK_EQ(hfsfs_utimens(fs, "/t", tv), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/t", &st), 0); CHECK_EQ(st.st_mtime, 1000000000);
+  long omit[] = { -2, (1L << 30) - 2L }, now[] = { -1, (1L << 30) - 1L };
+  for (int i = 0; i < 2; i++) {
+    tv[1].tv_sec = 5; tv[1].tv_nsec = omit[i];
+    CHECK_EQ(hfsfs_utimens(fs, "/t", tv), 0);
+    CHECK_EQ(hfsfs_getattr(fs, "/t", &st), 0); CHECK_EQ(st.st_mtime, 1000000000);
+  }
+  for (int i = 0; i < 2; i++) {
+    tv[1].tv_sec = 5; tv[1].tv_nsec = now[i];
+    time_t before = time(NULL);
+    CHECK_EQ(hfsfs_utimens(fs, "/t", tv), 0);
+    CHECK_EQ(hfsfs_getattr(fs, "/t", &st), 0); CHECK(st.st_mtime >= before && st.st_mtime <= time(NULL) + 1);
+    tv[1].tv_sec = 1000000000; tv[1].tv_nsec = 0; hfsfs_utimens(fs, "/t", tv);
+  }
+  done(fs, img);
+}
+
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
-  resource_fork(); full_volume(); clean_bit_rules();
+  resource_fork(); full_volume(); clean_bit_rules(); times();
   return CHECK_DONE();
 }

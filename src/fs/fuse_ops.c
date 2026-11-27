@@ -1,0 +1,172 @@
+/* platform: macOS-only -- fuse_ops.h: hfsfs behind Mavergreen macFUSE's libfuse 3, with its Darwin extensions (birth
+ *           times, and the position argument macOS gives resource fork xattrs) */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <fuse.h>
+#include "hfs/hfsfs.h"
+#include "fuse_ops.h"
+
+static hfsfs *g_fs;
+static int g_served;
+
+static void to_attr(const struct stat *st, struct fuse_darwin_attr *a) {
+  memset(a, 0, sizeof *a);
+  a->ino = st->st_ino; a->mode = st->st_mode; a->nlink = st->st_nlink; a->uid = st->st_uid; a->gid = st->st_gid;
+  a->size = st->st_size; a->blocks = st->st_blocks; a->blksize = st->st_blksize;
+  a->atimespec = st->st_atimespec; a->mtimespec = st->st_mtimespec; a->ctimespec = st->st_ctimespec;
+  a->btimespec = st->st_birthtimespec;
+}
+
+static int op_getattr(const char *path, struct fuse_darwin_attr *a, struct fuse_file_info *fi) {
+  (void)fi;
+  struct stat st;
+  int r = hfsfs_getattr(g_fs, path, &st);
+  if (r == 0) to_attr(&st, a);
+  return r;
+}
+
+struct dirctx { void *buf; fuse_darwin_fill_dir_t filler; };
+static int fill_one(void *ctx, const char *name, const struct stat *st) {
+  struct dirctx *d = ctx; struct fuse_darwin_attr a;
+  to_attr(st, &a);
+  return d->filler(d->buf, name, &a, 0, 0);
+}
+
+static int op_readdir(const char *path, void *buf, fuse_darwin_fill_dir_t filler, off_t off, struct fuse_file_info *fi,
+                      enum fuse_readdir_flags flags) {
+  (void)off; (void)fi; (void)flags;
+  struct dirctx d = { buf, filler };
+  filler(buf, ".", NULL, 0, 0);
+  filler(buf, "..", NULL, 0, 0);
+  return hfsfs_readdir(g_fs, path, fill_one, &d);
+}
+
+static int op_mkdir(const char *path, mode_t mode) { (void)mode; return hfsfs_mkdir(g_fs, path); }
+static int op_unlink(const char *path) { return hfsfs_unlink(g_fs, path); }
+static int op_rmdir(const char *path) { return hfsfs_rmdir(g_fs, path); }
+
+static int op_rename(const char *from, const char *to, unsigned int flags) {
+  if (flags & RENAME_SWAP) return -ENOTSUP;
+  if (flags & RENAME_EXCL) {
+    struct stat st;
+    if (hfsfs_getattr(g_fs, to, &st) == 0) return -EEXIST;
+  }
+  return hfsfs_rename(g_fs, from, to);
+}
+
+/* HFS keeps no owners, modes or BSD flags: accepted and ignored, as noowners mounts do, so copies don't fail on them */
+static int op_chmod(const char *path, mode_t mode, struct fuse_file_info *fi) { (void)path; (void)mode; (void)fi; return 0; }
+static int op_chown(const char *path, uid_t u, gid_t g, struct fuse_file_info *fi) { (void)path; (void)u; (void)g; (void)fi; return 0; }
+static int op_chflags(const char *path, struct fuse_file_info *fi, unsigned int flags) { (void)path; (void)fi; (void)flags; return 0; }
+
+static int op_truncate(const char *path, off_t size, struct fuse_file_info *fi) { (void)fi; return hfsfs_truncate(g_fs, path, size); }
+
+static int op_open(const char *path, struct fuse_file_info *fi) {
+  uint64_t fh;
+  int r = hfsfs_openfile(g_fs, path, (fi->flags & O_ACCMODE) != O_RDONLY, &fh);
+  if (r == 0) fi->fh = fh;
+  return r;
+}
+
+static int op_create(const char *path, mode_t mode, struct fuse_file_info *fi) {
+  (void)mode;
+  uint64_t fh;
+  int r = hfsfs_create(g_fs, path, &fh);
+  if (r == 0) fi->fh = fh;
+  return r;
+}
+
+static int op_read(const char *path, char *buf, size_t n, off_t off, struct fuse_file_info *fi) {
+  (void)path;
+  return (int)hfsfs_read(g_fs, fi->fh, buf, n, off);
+}
+
+static int op_write(const char *path, const char *buf, size_t n, off_t off, struct fuse_file_info *fi) {
+  (void)path;
+  return (int)hfsfs_write(g_fs, fi->fh, buf, n, off);
+}
+
+static int op_release(const char *path, struct fuse_file_info *fi) { (void)path; return hfsfs_release(g_fs, fi->fh); }
+
+static int op_statfs(const char *path, struct statfs *sf) {
+  (void)path;
+  struct statvfs sv;
+  int r = hfsfs_statfs(g_fs, &sv);
+  if (r < 0) return r;
+  memset(sf, 0, sizeof *sf);
+  sf->f_bsize = (uint32_t)sv.f_bsize; sf->f_iosize = (int32_t)sv.f_bsize;
+  sf->f_blocks = sv.f_blocks; sf->f_bfree = sv.f_bfree; sf->f_bavail = sv.f_bavail;
+  sf->f_files = sv.f_files; sf->f_ffree = sv.f_ffree;
+  return 0;
+}
+
+static int op_setxattr(const char *path, const char *name, const char *val, size_t n, int flags, uint32_t position) {
+  return hfsfs_setxattr(g_fs, path, name, val, n, flags, position);
+}
+static int op_getxattr(const char *path, const char *name, char *buf, size_t n, uint32_t position) {
+  return (int)hfsfs_getxattr(g_fs, path, name, buf, n, position);
+}
+static int op_listxattr(const char *path, char *buf, size_t n) { return (int)hfsfs_listxattr(g_fs, path, buf, n); }
+static int op_removexattr(const char *path, const char *name) { return hfsfs_removexattr(g_fs, path, name); }
+
+static int op_utimens(const char *path, const struct timespec tv[3], struct fuse_file_info *fi) {
+  (void)fi;
+  return hfsfs_utimens(g_fs, path, tv);
+}
+
+static void *op_init(struct fuse_conn_info *conn, struct fuse_config *cfg) {
+  (void)conn;
+  cfg->use_ino = 1;  /* HFS catalog node IDs are stable inode numbers */
+  g_served = 1;
+  return NULL;
+}
+
+static void op_destroy(void *data) {
+  (void)data;
+  hfsfs_close(g_fs);  /* sets the clean bit last */
+  g_fs = NULL;
+}
+
+static const struct fuse_operations ops = {
+  .getattr = op_getattr, .readdir = op_readdir, .mkdir = op_mkdir, .unlink = op_unlink, .rmdir = op_rmdir,
+  .rename = op_rename, .chmod = op_chmod, .chown = op_chown, .truncate = op_truncate, .open = op_open,
+  .read = op_read, .write = op_write, .statfs = op_statfs, .release = op_release, .setxattr = op_setxattr,
+  .getxattr = op_getxattr, .listxattr = op_listxattr, .removexattr = op_removexattr, .init = op_init,
+  .destroy = op_destroy, .create = op_create, .utimens = op_utimens, .chflags = op_chflags,
+};
+
+/* SRC with fuse_opt's separators (',' and '\') escaped, into OUT */
+static void opt_escape(const char *src, char *out, size_t n) {
+  size_t o = 0;
+  for (; *src && o + 3 < n; src++) {
+    if (*src == ',' || *src == '\\') out[o++] = '\\';
+    out[o++] = *src;
+  }
+  out[o] = 0;
+}
+
+int vf_fuse_main(const char *device, const char *mountpoint, int readonly, const char *bsdname) {
+  int r = hfsfs_open(device, readonly, &g_fs);
+  if (r == -EROFS && !readonly) {
+    /* not unmounted cleanly: read-only until it is repaired, as 10.9 does for HFS+ (spec: 2026-11-27-vintagefs-design.md goal 2) */
+    readonly = 1;
+    r = hfsfs_open(device, 1, &g_fs);
+  }
+  if (r < 0) { fprintf(stderr, "vintagefs: %s: %s\n", device, strerror(-r)); return 1; }
+  char vn[160], evn[330], ebsd[80], opts[600];
+  if (hfsfs_volname(g_fs, vn, sizeof vn) < 0) snprintf(vn, sizeof vn, "untitled");
+  opt_escape(vn, evn, sizeof evn); opt_escape(bsdname, ebsd, sizeof ebsd);
+  /* platform: macFUSE matches a mount to its disk by fsname, as DiskArbitration needs for eject (linuxfs's form);
+   *           noappledouble keeps ._ files off the volume, since Finder info and resource forks are served natively;
+   *           nonorm_insensitive leaves names as hfsfs maps them (macFUSE 5.5.0-mavericks.5 and later) */
+  snprintf(opts, sizeof opts, "local,noappledouble,nonorm_insensitive,volname=%s,fsname=vintagefs_hfs@%s%s", evn, ebsd,
+           readonly ? ",rdonly" : "");
+  char *argv[] = { "mount_vintagefs_hfs", "-f", "-o", opts, (char *)mountpoint, NULL };
+  r = fuse_main(5, argv, &ops, NULL);
+  if (!g_served && g_fs) { hfsfs_close(g_fs); g_fs = NULL; }
+  return r;
+}

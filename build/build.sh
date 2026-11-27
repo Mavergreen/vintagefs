@@ -1,8 +1,10 @@
 #!/bin/sh
 # platform: host-agnostic -- cross-builds for Mac OS X 10.9 (x86_64) on a modern Mac or Linux, natively on 10.9
-# usage: build.sh [lib|plugin]...   (default: lib); out of tree, into BUILD_DIR (default $MAVERICKS_BUILD_ROOT/vintagefs-109)
+# usage: build.sh [lib|plugin|fs|hfsck]...   (default: lib); out of tree, into BUILD_DIR (default $MAVERICKS_BUILD_ROOT/vintagefs-109)
 #        lib    BUILD_DIR/libvimg.a (libvimg and libhfs)
 #        plugin BUILD_DIR/VintageImages.plugin (VF_TRACE=1: every slot call logged to syslog)
+#        fs     BUILD_DIR/vintagefs-fs, the mount tool, against the pinned macFUSE's libfuse 3 (build/macfuse.sh)
+#        hfsck  BUILD_DIR/hfsck, hfsutils' checker, for the VM tests only (it never ships)
 # spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,5 +48,20 @@ plugin() {
   v="$(sh "$R/build/version.sh" 2>/dev/null || echo 0)"
   sed -e "s/@VERSION@/$v/g" -e "s/@FACTORY@/$FACTORY/g" "$R/src/plugin/Info.plist.in" > "$P/Info.plist"
 }
+fs() {
+  lib
+  eval "$(sh "$R/build/macfuse.sh" flags)"
+  # shellcheck disable=SC2086
+  $CC -std=c11 -D_DARWIN_C_SOURCE -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter -fuse-ld=lld $VF_FUSE_CFLAGS \
+    -I"$R/src" -I"$VF_HFS_INC" "$R"/src/fs/*.c "$B/libvimg.a" $VF_FUSE_LIBS -o "$B/vintagefs-fs"
+  rm -rf "$B/vintagefs-fs.dSYM"
+  sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" "$B/vintagefs-fs"
+}
+hfsck() {
+  eval "$(sh "$R/build/hfsutils.sh" flags)"
+  # platform: hfsutils' 1998 C, built as upstream wrote it: its warnings off, never -Werror
+  # shellcheck disable=SC2086
+  $CC -std=gnu99 -D_DARWIN_C_SOURCE -O2 -w -fuse-ld=lld $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS $VF_HFSCK_SRCS $VF_HFS_SRCS -o "$B/hfsck"
+}
 [ $# -gt 0 ] || set -- lib
-for a in "$@"; do case $a in lib) lib ;; plugin) plugin ;; *) echo "usage: build.sh [lib|plugin]..." >&2; exit 2 ;; esac; done
+for a in "$@"; do case $a in lib) lib ;; plugin) plugin ;; fs) fs ;; hfsck) hfsck ;; *) echo "usage: build.sh [lib|plugin|fs|hfsck]..." >&2; exit 2 ;; esac; done

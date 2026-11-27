@@ -15,11 +15,10 @@
 #ifndef ENOATTR
 #define ENOATTR ENODATA  /* platform: Linux names macOS's ENOATTR ENODATA */
 #endif
-/* platform: the 10.9 SDK predates UTIME_NOW and UTIME_OMIT (10.13); FUSE passes them with Linux's values */
-#ifndef UTIME_NOW
-#define UTIME_NOW ((1L << 30) - 1L)
-#define UTIME_OMIT ((1L << 30) - 2L)
-#endif
+/* platform: "now" and "leave alone" in a timespec are -1 and -2 on macOS (10.13 and later; the 10.9 SDK has neither)
+ *           and (1 << 30) - 1 and - 2 on Linux and in libfuse; neither is a nanosecond count, so both are accepted */
+static int is_now(long ns) { return ns == -1 || ns == (1L << 30) - 1L; }
+static int is_omit(long ns) { return ns == -2 || ns == (1L << 30) - 2L; }
 
 /* platform: libhfs keeps process-wide state (its error string, the mounted-volume list), so one lock serves every
  *           volume rather than one each */
@@ -443,12 +442,12 @@ int hfsfs_statfs(hfsfs *fs, struct statvfs *sv) {
 int hfsfs_utimens(hfsfs *fs, const char *path, const struct timespec tv[2]) {
   MACPATH(mp, path);
   if (fs->readonly) return -EROFS;
-  if (tv && tv[1].tv_nsec == UTIME_OMIT) return 0;
+  if (tv && is_omit(tv[1].tv_nsec)) return 0;
   hfsdirent e;
   LOCK(); errno = 0;
   int r = hfs_stat(fs->vol, mp, &e) == -1 ? err() : 0;
   if (r == 0) {
-    e.mddate = (!tv || tv[1].tv_nsec == UTIME_NOW) ? time(NULL) : tv[1].tv_sec;
+    e.mddate = (!tv || is_now(tv[1].tv_nsec)) ? time(NULL) : tv[1].tv_sec;
     if (hfs_setattr(fs->vol, mp, &e) == -1) r = err();
   }
   UNLOCK();
