@@ -20,7 +20,7 @@ case "$(uname -s):${VF_SANITIZE:-0}" in
   *:0) CC="$CL/bin/clang --no-default-config --target=x86_64-linux-gnu -fuse-ld=lld --rtlib=libgcc --unwindlib=libgcc" ;;
   *) echo "run.sh: VF_SANITIZE=1 needs a Mac: clang22 ships no sanitizer runtimes" >&2; exit 2 ;;
 esac
-SRCS="$(ls "$R"/src/*.c 2>/dev/null || :)"
+SRCS="$(ls "$R"/src/*.c "$R"/src/hfs/*.c 2>/dev/null || :)"
 eval "$(sh "$R/build/hfsutils.sh" flags)"
 # platform: libhfs and hfsck are hfsutils' 1998 C, built as upstream wrote it: their warnings off, never -Werror
 H="$B/libhfs"; mkdir -p "$H"; HOBJS=""

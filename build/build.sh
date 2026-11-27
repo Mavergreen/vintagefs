@@ -15,7 +15,7 @@ CC="$CL/bin/clang --no-default-config --target=x86_64-apple-macos10.9 -isysroot 
 AR="$CL/bin/llvm-ar"
 lib() {
   objs=""
-  for s in "$R"/src/*.c; do
+  for s in "$R"/src/*.c "$R"/src/hfs/*.c; do
     o="$B/obj/$(basename "$s" .c).o"
     $CC -std=c11 -D_DARWIN_C_SOURCE -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter -c "$s" -o "$o"; objs="$objs $o"
   done
