@@ -1,0 +1,24 @@
+#!/bin/sh
+# platform: macOS-only -- run by `mavergreen uninstall vintagefs` on Mac OS X 10.9
+#   usage: pre-uninstall        (MAVERGREEN_ROOT set by the helper)
+#          Refuses while any classic HFS volume is mounted through vintagefs, naming each, since removing the bundle
+#          under a mounted volume leaves its server without a program to restart. Otherwise it removes the _vintagefs
+#          account when nothing runs as it, and its group if an install made it.
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
+[ "${MAVERGREEN_ROOT:-/}" = / ] || exit 0
+mounted="$(mount | awk '/^vintagefs_hfs@/ { sub(/ \(.*/, ""); sub(/^[^ ]* on /, ""); print }')"
+if [ -n "$mounted" ]; then
+  echo "vintagefs is in use; eject these volumes first, then run: sudo mavergreen uninstall vintagefs" >&2
+  printf '%s\n' "$mounted" | sed 's/^/  /' >&2
+  exit 1
+fi
+# platform: DiskArbitration is not restarted: there is no post-uninstall hook, and a restart now would still find the
+#           bundle; its missing probe reads as "not recognised" until the next reboot
+if pgrep -u _vintagefs > /dev/null 2>&1; then
+  echo "vintagefs: keeping the _vintagefs account: a process still runs as _vintagefs" >&2
+else
+  if [ -f /private/var/db/vintagefs/.created-group ]; then dscl . -delete /Groups/_vintagefs 2>/dev/null || :; fi
+  dscl . -delete /Users/_vintagefs 2>/dev/null || :
+  rm -rf /private/var/db/vintagefs
+fi
+exit 0

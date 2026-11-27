@@ -2,8 +2,9 @@
 # platform: host-agnostic
 # usage: hfsutils.sh fetch DIR   fetches hfsutils at its pin (components/hfsutils/{url,version,sha256}) into DIR/hfsutils,
 #                                unpacked afresh and patched with patches/hfsutils/*.patch
-#        hfsutils.sh flags       prints shell assignments VF_HFS_CFLAGS and VF_HFS_SRCS (libhfs), and VF_HFSCK_CFLAGS and
-#                                VF_HFSCK_SRCS (hfsck, for tests: it never ships), fetching into
+#        hfsutils.sh flags       prints shell assignments VF_HFS_INC, VF_HFS_CFLAGS and VF_HFS_SRCS (libhfs), and
+#                                VF_HFSCK_CFLAGS, VF_HFSCK_LIB_SRCS and VF_HFSCK_UTIL (hfsck's checks without its main,
+#                                for src/hfs/check.c), fetching into
 #                                $MAVERICKS_BUILD_ROOT/vintagefs-src first when the pins or patches changed
 # spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
@@ -34,9 +35,10 @@ case "${1:-}" in
     H="$S/hfsutils"; L="$H/libhfs"
     srcs="$L/os/unix.c"
     for f in block btree data file hfs low medium node record version volume; do srcs="$srcs $L/$f.c"; done
-    ck=""
-    for f in ck_btree ck_mdb ck_volume hfsck main util; do ck="$ck $H/hfsck/$f.c"; done
-    printf "VF_HFS_INC='%s'\nVF_HFS_CFLAGS='%s'\nVF_HFS_SRCS='%s'\nVF_HFSCK_CFLAGS='%s'\nVF_HFSCK_SRCS='%s'\n" \
-      "$L" "-DHAVE_CONFIG_H -I$H/vintagefs-config -I$L" "$srcs" "-I$H/hfsck -I$H" "$ck $H/suid.c $H/version.c" ;;
+    lib=""
+    for f in ck_btree ck_mdb ck_volume hfsck; do lib="$lib $H/hfsck/$f.c"; done
+    printf "VF_HFS_INC='%s'\nVF_HFS_CFLAGS='%s'\nVF_HFS_SRCS='%s'\nVF_HFSCK_CFLAGS='%s'\n" \
+      "$L" "-DHAVE_CONFIG_H -I$H/vintagefs-config -I$L" "$srcs" "-I$H/hfsck -I$H"
+    printf "VF_HFSCK_LIB_SRCS='%s'\nVF_HFSCK_UTIL='%s'\n" "$lib" "$H/hfsck/util.c" ;;
   *) echo "usage: hfsutils.sh fetch DIR | flags" >&2; exit 2 ;;
 esac

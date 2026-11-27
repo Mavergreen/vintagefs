@@ -3,8 +3,16 @@
 #ifndef VF_FUSE_OPS_H
 #define VF_FUSE_OPS_H
 
-/* mounts DEVICE (a path; /dev/fd/N works) at MOUNTPOINT and serves it until it is unmounted; read-only when READONLY,
- * or when the volume was not unmounted cleanly. BSDNAME ("disk3s2") names the disk to DiskArbitration (via fsname).
- * Returns 0, or non-zero if it could not mount. */
-int vf_fuse_main(const char *device, const char *mountpoint, int readonly, const char *bsdname);
+struct vf_mount {
+  const char *device;      /* a path; /dev/fd/N works */
+  const char *mountpoint;
+  const char *bsdname;     /* "disk3s2": names the disk to DiskArbitration (through fsname) */
+  int readonly;            /* also read-only, whatever this says, when the volume was not unmounted cleanly */
+  int allow_other;         /* a mount by root, for every user */
+  int (*drop)(void);       /* when set, called once mounted and before the first request; non-zero stops serving */
+};
+
+/* mounts M->device at M->mountpoint and serves it, in the foreground, until it is unmounted. 0, or non-zero if it
+ * could not mount */
+int vf_fuse_main(const struct vf_mount *m);
 #endif

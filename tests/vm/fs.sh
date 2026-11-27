@@ -10,9 +10,9 @@ MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT
 B="${BUILD_DIR:-$MAVERICKS_BUILD_ROOT/vintagefs-109}"
 VM_SSH="${VM_SSH:-ssh -p 2222 localhost}"
 W=/var/tmp/vintagefs-fs
-BUILD_DIR="$B" sh "$R/build/build.sh" fs hfsck
+BUILD_DIR="$B" sh "$R/build/build.sh" fs
 T="$(mktemp -d "${TMPDIR:-/tmp}/vf-fs.XXXXXX")"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/a"; cp "$B/vintagefs-fs" "$B/hfsck" "$R/tests/fixtures/dc42/raw800k.hfs" "$R/tests/vm/fs-vm.sh" "$T/a/"
+mkdir -p "$T/a"; cp "$B/vintagefs-fs" "$R/tests/fixtures/dc42/raw800k.hfs" "$R/tests/vm/fs-vm.sh" "$T/a/"
 # platform: 10.9's tar refuses pax headers and xattrs
 ( cd "$T" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --no-mac-metadata -cf - a ) |
   $VM_SSH "rm -rf $W && mkdir -p $W && tar -xf - -C $W && cd $W/a && sh fs-vm.sh; rc=\$?; rm -rf $W; exit \$rc"

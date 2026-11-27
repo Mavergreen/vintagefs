@@ -10,6 +10,7 @@ set -- "$R"/dist/vintagefs-*.pkg
 [ -f "$1" ] || { echo "not packaged (no dist/vintagefs-*.pkg) -- run build/package-pkg.sh; skipping"; exit 77; }
 [ "$#" -eq 1 ] || fail "dist/ holds $# vintagefs pkgs; one build makes one"
 PKG="$1"
+SHORT=vintagefs
 CL="$(sh "$SHIPYARD_SCRIPTS/fetch_clang22.sh" "$R/components/clang22" 2>/dev/null)"
 LIPO="$CL/bin/llvm-lipo" OTOOL="$CL/bin/llvm-otool" NM="$CL/bin/llvm-nm" STRINGS="$CL/bin/llvm-strings"
 export LIPO OTOOL NM STRINGS
@@ -35,6 +36,30 @@ extra="$(find "$t/root/$VF_PLUGIN" -name '*.dSYM' | head -1)"
 archs="$("$LIPO" -archs "$bin" | tr -d " ")"; [ "$archs" = x86_64 ] || fail "the plug-in must be x86_64 only (got $archs)"
 MAVERICKS_DEVIATIONS_ROOT="$R" MAVERICKS_ALLOW_ARCHS=x86_64 \
   sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" "$bin" >/dev/null || fail "the plug-in must pass the 10.9 compat guard"
+
+fs="System/Library/Filesystems/vintagefs_hfs.fs"
+# platform: shipyard's manifest lists a .fs bundle file by file (render-manifest.sh knows .plugin, .app and others, not .fs)
+for f in Contents/Info.plist Contents/Resources/vintagefs_hfs.util Contents/Resources/fsck_vintagefs_hfs Contents/Resources/mount_vintagefs_hfs; do
+  grep -q "<string>$fs/$f</string>" "$m" || fail "the manifest's outside must list $fs/$f, so uninstall removes it"
+done
+[ "$("$ST" plist get "$t/root/$fs/Contents/Info.plist" CFBundleIdentifier)" = dev.mavergreen.vintagefs.hfs ] ||
+  fail "the pkg must install /$fs with its Info.plist"
+prog="$t/root/$fs/Contents/Resources/mount_vintagefs_hfs"
+for n in vintagefs_hfs.util fsck_vintagefs_hfs; do
+  cmp -s "$prog" "$t/root/$fs/Contents/Resources/$n" || fail "the bundle's $n must be the one program, as mount_vintagefs_hfs is"
+done
+[ -x "$prog" ] || fail "the bundle's programs must be executable"
+MAVERICKS_DEVIATIONS_ROOT="$R" MAVERICKS_ALLOW_ARCHS=x86_64 \
+  sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" "$prog" >/dev/null || fail "the bundle's program must pass the 10.9 compat guard"
+# spec: src/fs/fuse_ops.c load_libfuse -- DiskArbitration runs the probe as root: nothing of /usr/local may load with it
+"$OTOOL" -L "$prog" | grep -q /usr/local && fail "the bundle's program must not link anything under /usr/local"
+[ -x "$t/root/$VF_TREE/libexec/mavergreen/pre-uninstall" ] || fail "the pkg must install the pre-uninstall"
+sc="$t/x/$SHORT-component.pkg/Scripts"
+[ -f "$sc/preinstall" ] && [ -f "$sc/postinstall" ] || fail "the pkg's component must carry a preinstall and a postinstall"
+grep -q "macfuse" "$sc/preinstall" || fail "the preinstall must require Mavergreen macFUSE"
+grep -q "$(cat "$R/components/macfuse/version")" "$sc/preinstall" || fail "the preinstall must require the pinned macFUSE or later"
+grep -q "_vintagefs" "$sc/postinstall" || fail "the postinstall must create _vintagefs"
+grep -q "killall diskarbitrationd" "$sc/postinstall" || fail "the postinstall must restart DiskArbitration"
 
 app="$t/root/Library/Application Support/Mavergreen/vintagefs-updater.app"
 [ -d "$app" ] || fail "the pkg must install vintagefs-updater.app"

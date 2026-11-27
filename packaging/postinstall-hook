@@ -1,0 +1,38 @@
+# vintagefs: DiskArbitration mounts classic HFS through /System/Library/Filesystems/vintagefs_hfs.fs; mounted by root
+# (nobody logged in), a volume is served as the unprivileged _vintagefs. Only on the running system. An existing
+# _vintagefs is kept as it is; a new one gets the first ID from 200 to 400 free as a user and a group.
+if [ "${3:-/}" = / ]; then
+  made_group=
+  if ! dscl . -read /Users/_vintagefs UniqueID > /dev/null 2>&1; then
+    used="$({ dscl . -list /Users UniqueID; dscl . -list /Groups PrimaryGroupID; } 2>/dev/null | awk '{ print $NF }')"
+    vid=200
+    while [ "$vid" -le 400 ] && printf '%s\n' "$used" | grep -qx "$vid"; do vid=$((vid + 1)); done
+    if [ "$vid" -gt 400 ]; then
+      echo "vintagefs: no free user ID from 200 to 400 for _vintagefs; volumes cannot mount before login until it exists" >&2
+    else
+      dscl . -read /Groups/_vintagefs PrimaryGroupID > /dev/null 2>&1 || {
+        made_group=1
+        dscl . -create /Groups/_vintagefs
+        dscl . -create /Groups/_vintagefs PrimaryGroupID "$vid"
+        dscl . -create /Groups/_vintagefs RealName "vintagefs filesystem mounts"
+      }
+      vgid="$(dscl . -read /Groups/_vintagefs PrimaryGroupID | awk '{ print $NF }')"
+      dscl . -create /Users/_vintagefs
+      dscl . -create /Users/_vintagefs UniqueID "$vid"
+      dscl . -create /Users/_vintagefs PrimaryGroupID "${vgid:-$vid}"
+      dscl . -create /Users/_vintagefs RealName "vintagefs filesystem mounts"
+      dscl . -create /Users/_vintagefs UserShell /usr/bin/false
+      dscl . -create /Users/_vintagefs NFSHomeDirectory /var/empty
+      dscl . -create /Users/_vintagefs IsHidden 1
+    fi
+  fi
+  # vintagefs: pre-uninstall deletes the group only if an install made it
+  if [ -n "$made_group" ]; then
+    mkdir -p /private/var/db/vintagefs
+    touch /private/var/db/vintagefs/.created-group
+  fi
+fi
+# vintagefs: DiskArbitration reads the bundles when it starts, so restart it last; launchd brings it back.
+if [ "${3:-/}" = / ]; then
+  killall diskarbitrationd 2>/dev/null || :
+fi

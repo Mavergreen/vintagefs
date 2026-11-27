@@ -1,5 +1,5 @@
 /* platform: host-agnostic -- libhfs as vintagefs patches it: write paths a filesystem server leans on, each image then
- *           checked by hfsutils' own hfsck (VF_HFSCK, built by build/hfsutils.sh tools) */
+ *           checked by hfsutils' own hfsck's checks (hfsimg_check) */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <errno.h>
 #include <stdlib.h>

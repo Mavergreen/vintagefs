@@ -9,3 +9,4 @@ export MAVERICKS_ROOT
 export MAVERICKS_BUILD_ROOT
 VF_TREE="usr/local/mavergreen/vintagefs"
 VF_PLUGIN="Library/Plug-ins/DiskImages/VintageImages.plugin"
+VF_FSBUNDLE_DIR="System/Library/Filesystems"

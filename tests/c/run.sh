@@ -29,15 +29,21 @@ for s in $VF_HFS_SRCS; do
   # shellcheck disable=SC2086
   $CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFS_CFLAGS -c "$s" -o "$o"; HOBJS="$HOBJS $o"
 done
+for s in $VF_HFSCK_LIB_SRCS; do
+  o="$H/$(basename "$s" .c).o"
+  # shellcheck disable=SC2086
+  $CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS -c "$s" -o "$o"; CKOBJS="${CKOBJS:-} $o"
+done
+# spec: src/hfs/check.c -- hfsck's own ask() is renamed out of the way, so check.c's counts what the checks find
 # shellcheck disable=SC2086
-$CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS $VF_HFSCK_SRCS $HOBJS -o "$B/hfsck"
-VF_HFSCK="$B/hfsck"; export VF_HFSCK
+$CC -std=gnu99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -w -g -O1 $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS -Dask=vf_hfsck_unused_ask \
+  -c "$VF_HFSCK_UTIL" -o "$H/ck_util.o"; CKOBJS="$CKOBJS $H/ck_util.o"
 tests="$*"; [ -n "$tests" ] || tests="$(cd "$R/tests/c" && ls test_*.c | sed 's/\.c$//')"
 fail=0
 for t in $tests; do
   # shellcheck disable=SC2086
   if $CC -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-function \
-       -I"$R/src" -I"$VF_HFS_INC" "$R/tests/c/$t.c" $SRCS $HOBJS -lpthread -o "$B/$t" 2> "$B/$t.build.log"; then
+       -I"$R/src" -I"$VF_HFS_INC" "$R/tests/c/$t.c" $SRCS $HOBJS $CKOBJS -lpthread -o "$B/$t" 2> "$B/$t.build.log"; then
     "$B/$t" "$R/tests/fixtures" || fail=1
   else
     cat "$B/$t.build.log" >&2; echo "FAIL: $t did not build" >&2; fail=1

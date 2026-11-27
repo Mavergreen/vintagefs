@@ -19,7 +19,7 @@
     },
     {
       "customType": "regex",
-      "description": "The macFUSE pin: a Mavergreen/macfuse release tag; the mount tool compiles and links against its libfuse 3, and the pkg requires at least it.",
+      "description": "The macFUSE pin: a Mavergreen/macfuse release tag; the mount tool compiles against its libfuse 3 headers, and the pkg requires at least it.",
       "managerFilePatterns": [
         "/^components/macfuse/version$/"
       ],

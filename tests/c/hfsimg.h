@@ -5,8 +5,8 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#include "hfs/check.h"
 #include "hfs/hfsapi.h"
 
 /* makes PATH (a new file under TMPDIR, named into path) of BYTES and formats it as volume NAME; 0 or -1 */
@@ -20,15 +20,17 @@ static int hfsimg_make(char *path, size_t pathsize, unsigned long bytes, const c
   return 0;
 }
 
-/* runs `$VF_HFSCK -n PATH`: 0 when hfsck finds nothing wrong, else its exit status (or -1 without VF_HFSCK) */
+/* hfsck's checks on PATH (src/hfs/check.c): 0 when they find nothing wrong, else how many problems (or -1 if it
+ * cannot be read). Not hfsck's exit status, which is 0 whatever it finds short of a fatal error. Its report goes to
+ * stdout only when VF_TEST_VERBOSE is set. */
 static int hfsimg_check(const char *path) {
-  const char *ck = getenv("VF_HFSCK");
-  if (!ck || !*ck) { fprintf(stderr, "hfsimg_check: VF_HFSCK is not set\n"); return -1; }
-  pid_t p = fork();
-  /* hfsck prints its progress on stdout and its findings on stderr */
-  if (p == 0) { if (!freopen("/dev/null", "w", stdout)) _exit(127); execl(ck, ck, "-n", path, (char *)NULL); _exit(127); }
-  int st = 0;
-  if (p < 0 || waitpid(p, &st, 0) < 0) return -1;
-  return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+  int problems = 0, out = dup(1), quiet = !getenv("VF_TEST_VERBOSE");
+  fflush(stdout);
+  if (quiet) { int null = open("/dev/null", O_WRONLY); if (null >= 0) { dup2(null, 1); close(null); } }
+  int r = vf_check(path, &problems);
+  fflush(stdout);
+  if (quiet && out >= 0) dup2(out, 1);
+  if (out >= 0) close(out);
+  return r < 0 ? -1 : problems;
 }
 #endif
