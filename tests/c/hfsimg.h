@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "hfs.h"
+#include "hfs/hfsapi.h"
 
 /* makes PATH (a new file under TMPDIR, named into path) of BYTES and formats it as volume NAME; 0 or -1 */
 static int hfsimg_make(char *path, size_t pathsize, unsigned long bytes, const char *name) {

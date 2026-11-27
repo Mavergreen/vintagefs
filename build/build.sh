@@ -15,11 +15,11 @@ CC="$CL/bin/clang --no-default-config --target=x86_64-apple-macos10.9 -isysroot 
 AR="$CL/bin/llvm-ar"
 lib() {
   objs=""
+  eval "$(sh "$R/build/hfsutils.sh" flags)"
   for s in "$R"/src/*.c "$R"/src/hfs/*.c; do
     o="$B/obj/$(basename "$s" .c).o"
-    $CC -std=c11 -D_DARWIN_C_SOURCE -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter -c "$s" -o "$o"; objs="$objs $o"
+    $CC -std=c11 -D_DARWIN_C_SOURCE -O2 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$R/src" -I"$VF_HFS_INC" -c "$s" -o "$o"; objs="$objs $o"
   done
-  eval "$(sh "$R/build/hfsutils.sh" flags)"
   # platform: libhfs is hfsutils' 1998 C, built as upstream wrote it: its warnings off, never -Werror
   for s in $VF_HFS_SRCS; do
     o="$B/obj/hfs-$(basename "$s" .c).o"

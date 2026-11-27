@@ -1,0 +1,264 @@
+/* platform: host-agnostic -- hfsfs: a classic HFS volume served by path, as FUSE asks, with forks, Finder info and the
+ *           "unmounted cleanly" bit; every image is then checked by hfsutils' hfsck */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+#include "check.h"
+#include "hfsimg.h"
+#include "hfs/hfsfs.h"
+
+#ifndef ENOATTR
+#define ENOATTR ENODATA
+#endif
+
+static void pattern(unsigned char *p, size_t n, unsigned seed) { for (size_t i = 0; i < n; i++) p[i] = (unsigned char)(i * 13 + i / 511 + seed); }
+
+/* drAtrb bit 8, read straight from the image */
+static int clean_bit(const char *img) {
+  unsigned char m[512]; int fd = open(img, O_RDONLY);
+  if (fd < 0 || pread(fd, m, sizeof m, 1024) != (ssize_t)sizeof m) { if (fd >= 0) close(fd); return -1; }
+  close(fd);
+  return (m[10] << 8 | m[11]) >> 8 & 1;
+}
+
+static hfsfs *fresh(char *img, size_t n, unsigned long bytes) {
+  hfsfs *fs = NULL;
+  CHECK_EQ(hfsimg_make(img, n, bytes, "Classic"), 0);
+  CHECK_EQ(hfsfs_open(img, 0, &fs), 0);
+  return fs;
+}
+
+static void done(hfsfs *fs, char *img) {
+  if (fs) hfsfs_close(fs);
+  CHECK_EQ(clean_bit(img), 1);
+  CHECK_EQ(hfsimg_check(img), 0);
+  unlink(img);
+}
+
+static void files_and_folders(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  unsigned char w[20000], r[20000]; pattern(w, sizeof w, 1);
+  uint64_t fh = 0; struct stat st;
+  CHECK_EQ(hfsfs_mkdir(fs, "/Folder"), 0);
+  CHECK_EQ(hfsfs_create(fs, "/Folder/Doc", &fh), 0);
+  CHECK_EQ(hfsfs_write(fs, fh, w, sizeof w, 0), (ssize_t)sizeof w);
+  CHECK_EQ(hfsfs_getattr(fs, "/Folder/Doc", &st), 0);
+  CHECK(S_ISREG(st.st_mode)); CHECK_EQ(st.st_size, (off_t)sizeof w);
+  CHECK_EQ(hfsfs_read(fs, fh, r, sizeof r, 0), (ssize_t)sizeof r); CHECK(memcmp(w, r, sizeof w) == 0);
+  CHECK_EQ(hfsfs_read(fs, fh, r, 100, 30000), 0);
+  CHECK_EQ(hfsfs_release(fs, fh), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/Folder", &st), 0); CHECK(S_ISDIR(st.st_mode));
+  CHECK_EQ(hfsfs_getattr(fs, "/", &st), 0); CHECK(S_ISDIR(st.st_mode));
+  CHECK_EQ(hfsfs_getattr(fs, "/nothing", &st), -ENOENT);
+  CHECK_EQ(hfsfs_mkdir(fs, "/Other"), 0);
+  CHECK_EQ(hfsfs_rename(fs, "/Folder/Doc", "/Other/Moved"), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/Other/Moved", &st), 0); CHECK_EQ(st.st_size, (off_t)sizeof w);
+  CHECK_EQ(hfsfs_getattr(fs, "/Folder/Doc", &st), -ENOENT);
+  CHECK_EQ(hfsfs_rmdir(fs, "/Other"), -ENOTEMPTY);
+  CHECK_EQ(hfsfs_unlink(fs, "/Other/Moved"), 0);
+  CHECK_EQ(hfsfs_rmdir(fs, "/Other"), 0);
+  CHECK_EQ(hfsfs_rmdir(fs, "/Folder"), 0);
+  done(fs, img);
+}
+
+struct listing { int n; char names[8][64]; };
+static int fill(void *ctx, const char *name, const struct stat *st) {
+  struct listing *l = ctx; (void)st;
+  if (l->n < 8) { strncpy(l->names[l->n], name, 63); l->names[l->n][63] = 0; }
+  l->n++; return 0;
+}
+
+static void names_and_listing(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st;
+  CHECK_EQ(hfsfs_create(fs, "/a:b", &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_create(fs, "/Caf\xc3\xa9", &fh), 0); hfsfs_release(fs, fh);  /* NFC in */
+  CHECK_EQ(hfsfs_create(fs, "/\xe4\xb8\x80", &fh), -EINVAL);
+  CHECK_EQ(hfsfs_create(fs, "/12345678901234567890123456789012", &fh), -ENAMETOOLONG);
+  struct listing l = { 0 };
+  CHECK_EQ(hfsfs_readdir(fs, "/", fill, &l), 0);
+  CHECK_EQ(l.n, 2);
+  int saw_ab = 0, saw_cafe = 0;
+  for (int i = 0; i < l.n && i < 8; i++) {
+    if (strcmp(l.names[i], "a:b") == 0) saw_ab = 1;
+    if (strcmp(l.names[i], "Cafe\xcc\x81") == 0) saw_cafe = 1;  /* NFD out */
+  }
+  CHECK(saw_ab); CHECK(saw_cafe);
+  CHECK_EQ(hfsfs_getattr(fs, "/Cafe\xcc\x81", &st), 0);
+  done(fs, img);
+  /* on disk, the name is "a/b": the colon is classic Mac OS's separator */
+  hfsvol *v = hfs_mount(img, 0, HFS_MODE_RDONLY);
+  if (v) { hfsdirent e; CHECK_EQ(hfs_stat(v, ":a/b", &e), 0); hfs_umount(v); }
+}
+
+static void renames(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st; unsigned char w[700]; pattern(w, sizeof w, 2);
+  CHECK_EQ(hfsfs_create(fs, "/a", &fh), 0); hfsfs_write(fs, fh, w, sizeof w, 0); hfsfs_release(fs, fh);
+  /* a case-only rename keeps the file: HFS names compare without case */
+  CHECK_EQ(hfsfs_rename(fs, "/a", "/A"), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/A", &st), 0); CHECK_EQ(st.st_size, 700);
+  struct listing l = { 0 }; hfsfs_readdir(fs, "/", fill, &l); CHECK_EQ(l.n, 1); CHECK(strcmp(l.names[0], "A") == 0);
+  /* POSIX rename replaces an existing file */
+  CHECK_EQ(hfsfs_create(fs, "/b", &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_rename(fs, "/A", "/b"), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/b", &st), 0); CHECK_EQ(st.st_size, 700);
+  CHECK_EQ(hfsfs_getattr(fs, "/A", &st), -ENOENT);
+  /* ... and an empty folder by a folder, but never a folder by a file or a full folder */
+  CHECK_EQ(hfsfs_mkdir(fs, "/d1"), 0); CHECK_EQ(hfsfs_mkdir(fs, "/d2"), 0);
+  CHECK_EQ(hfsfs_rename(fs, "/b", "/d1"), -EISDIR);
+  CHECK_EQ(hfsfs_rename(fs, "/d1", "/b"), -ENOTDIR);
+  CHECK_EQ(hfsfs_rename(fs, "/d1", "/d2"), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/d1", &st), -ENOENT);
+  CHECK_EQ(hfsfs_create(fs, "/d2/x", &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_mkdir(fs, "/d3"), 0);
+  CHECK_EQ(hfsfs_rename(fs, "/d3", "/d2"), -ENOTEMPTY);
+  done(fs, img);
+}
+
+static void writes_past_the_end_and_truncate(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st; unsigned char w[100], r[3100]; pattern(w, sizeof w, 3);
+  CHECK_EQ(hfsfs_create(fs, "/sparse", &fh), 0);
+  CHECK_EQ(hfsfs_write(fs, fh, w, sizeof w, 3000), 100);
+  CHECK_EQ(hfsfs_read(fs, fh, r, sizeof r, 0), 3100);
+  int zeros = 1; for (int i = 0; i < 3000; i++) if (r[i]) zeros = 0;
+  CHECK(zeros); CHECK(memcmp(r + 3000, w, 100) == 0);
+  CHECK_EQ(hfsfs_release(fs, fh), 0);
+  CHECK_EQ(hfsfs_truncate(fs, "/sparse", 10), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/sparse", &st), 0); CHECK_EQ(st.st_size, 10);
+  CHECK_EQ(hfsfs_truncate(fs, "/sparse", 5000), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/sparse", &st), 0); CHECK_EQ(st.st_size, 5000);
+  CHECK_EQ(hfsfs_openfile(fs, "/sparse", 0, &fh), 0);
+  CHECK_EQ(hfsfs_read(fs, fh, r, 100, 4900), 100);
+  zeros = 1; for (int i = 0; i < 100; i++) if (r[i]) zeros = 0;
+  CHECK(zeros);
+  hfsfs_release(fs, fh);
+  done(fs, img);
+}
+
+static void finder_info(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; unsigned char fi[32] = { 0 }, back[32];
+  CHECK_EQ(hfsfs_create(fs, "/Doc", &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_getxattr(fs, "/Doc", "com.apple.FinderInfo", back, sizeof back, 0), -ENOATTR);  /* all zero */
+  memcpy(fi, "TEXTttxt", 8); fi[8] = 0x01; fi[9] = 0x00;   /* fdFlags: kHasBeenInited... arbitrary */
+  fi[10] = 0x00; fi[11] = 0x40; fi[12] = 0x00; fi[13] = 0x20;   /* fdLocation v 64, h 32 */
+  fi[16] = 0x12; fi[17] = 0x34;                                 /* FXInfo fdIconID */
+  fi[28] = 0x00; fi[29] = 0x00; fi[30] = 0x00; fi[31] = 0x02;   /* fdPutAway */
+  CHECK_EQ(hfsfs_setxattr(fs, "/Doc", "com.apple.FinderInfo", fi, 32, 0, 0), 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/Doc", "com.apple.FinderInfo", NULL, 0, 0), 32);
+  CHECK_EQ(hfsfs_getxattr(fs, "/Doc", "com.apple.FinderInfo", back, sizeof back, 0), 32);
+  CHECK(memcmp(fi, back, 32) == 0);
+  CHECK_EQ(hfsfs_setxattr(fs, "/Doc", "com.apple.FinderInfo", fi, 31, 0, 0), -ERANGE);
+  CHECK_EQ(hfsfs_setxattr(fs, "/Doc", "user.other", fi, 3, 0, 0), -ENOTSUP);
+  CHECK_EQ(hfsfs_mkdir(fs, "/Dir"), 0);
+  unsigned char di[32] = { 0 }; di[0] = 0; di[1] = 10; di[8] = 0x40; di[9] = 0x00;   /* frRect top, frFlags */
+  CHECK_EQ(hfsfs_setxattr(fs, "/Dir", "com.apple.FinderInfo", di, 32, 0, 0), 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/Dir", "com.apple.FinderInfo", back, sizeof back, 0), 32);
+  CHECK(memcmp(di, back, 32) == 0);
+  hfsfs_close(fs); fs = NULL;
+  hfsvol *v = hfs_mount(img, 0, HFS_MODE_RDONLY);
+  if (v) {
+    hfsdirent e; CHECK_EQ(hfs_stat(v, ":Doc", &e), 0);
+    CHECK(memcmp(e.u.file.type, "TEXT", 4) == 0); CHECK(memcmp(e.u.file.creator, "ttxt", 4) == 0);
+    CHECK_EQ(e.fdlocation.v, 64); CHECK_EQ(e.fdlocation.h, 32);
+    hfs_umount(v);
+  }
+  CHECK_EQ(hfsfs_open(img, 0, &fs), 0);
+  if (fs) {
+    CHECK_EQ(hfsfs_getxattr(fs, "/Doc", "com.apple.FinderInfo", back, sizeof back, 0), 32);
+    CHECK(memcmp(fi, back, 32) == 0);
+    CHECK_EQ(hfsfs_removexattr(fs, "/Doc", "com.apple.FinderInfo"), 0);
+    CHECK_EQ(hfsfs_getxattr(fs, "/Doc", "com.apple.FinderInfo", back, sizeof back, 0), -ENOATTR);
+  }
+  done(fs, img);
+}
+
+static void resource_fork(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st; char list[128];
+  unsigned char d[3000], rs[5000], back[5000]; pattern(d, sizeof d, 4); pattern(rs, sizeof rs, 5);
+  CHECK_EQ(hfsfs_create(fs, "/App", &fh), 0);
+  CHECK_EQ(hfsfs_write(fs, fh, d, sizeof d, 0), 3000);
+  CHECK_EQ(hfsfs_release(fs, fh), 0);
+  CHECK_EQ(hfsfs_listxattr(fs, "/App", list, sizeof list), 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", back, sizeof back, 0), -ENOATTR);
+  /* written in two pieces, as macOS writes a large fork (position is the offset) */
+  CHECK_EQ(hfsfs_setxattr(fs, "/App", "com.apple.ResourceFork", rs, 2000, 0, 0), 0);
+  CHECK_EQ(hfsfs_setxattr(fs, "/App", "com.apple.ResourceFork", rs + 2000, 3000, 0, 2000), 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", NULL, 0, 0), 5000);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", back, sizeof back, 0), 5000);
+  CHECK(memcmp(rs, back, 5000) == 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", back, 100, 4950), 50);
+  CHECK(memcmp(rs + 4950, back, 50) == 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", back, 10, 0), -ERANGE);
+  ssize_t ln = hfsfs_listxattr(fs, "/App", list, sizeof list);
+  CHECK_EQ(ln, (ssize_t)sizeof "com.apple.ResourceFork"); CHECK(strcmp(list, "com.apple.ResourceFork") == 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/App", &st), 0); CHECK_EQ(st.st_size, 3000);   /* the data fork's size */
+  unsigned char dd[3000]; CHECK_EQ(hfsfs_openfile(fs, "/App", 0, &fh), 0);
+  CHECK_EQ(hfsfs_read(fs, fh, dd, sizeof dd, 0), 3000); CHECK(memcmp(d, dd, 3000) == 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_removexattr(fs, "/App", "com.apple.ResourceFork"), 0);
+  CHECK_EQ(hfsfs_listxattr(fs, "/App", list, sizeof list), 0);
+  CHECK_EQ(hfsfs_getxattr(fs, "/App", "com.apple.ResourceFork", back, sizeof back, 0), -ENOATTR);
+  done(fs, img);
+}
+
+static void full_volume(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  static unsigned char w[1024 * 1024], r[1024 * 1024]; pattern(w, sizeof w, 6);
+  uint64_t fh; struct stat st;
+  CHECK_EQ(hfsfs_create(fs, "/big", &fh), 0);
+  ssize_t n = hfsfs_write(fs, fh, w, sizeof w, 0);
+  CHECK(n > 0 && n < (ssize_t)sizeof w);
+  CHECK_EQ(hfsfs_write(fs, fh, w, 512, n), -ENOSPC);
+  CHECK_EQ(hfsfs_release(fs, fh), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/big", &st), 0); CHECK_EQ(st.st_size, n);
+  CHECK_EQ(hfsfs_openfile(fs, "/big", 0, &fh), 0);
+  if (n > 0) { CHECK_EQ(hfsfs_read(fs, fh, r, (size_t)n, 0), n); CHECK(memcmp(w, r, (size_t)n) == 0); }
+  hfsfs_release(fs, fh);
+  struct statvfs sv; CHECK_EQ(hfsfs_statfs(fs, &sv), 0); CHECK(sv.f_bfree < 4);
+  done(fs, img);
+}
+
+static void clean_bit_rules(void) {
+  char img[1024]; hfsfs *fs = NULL;
+  CHECK_EQ(hfsimg_make(img, sizeof img, 800 * 1024, "Classic"), 0);
+  CHECK_EQ(clean_bit(img), 1);
+  int clean = -1, fd = open(img, O_RDONLY);
+  CHECK_EQ(vf_hfs_clean(fd, &clean), 0); CHECK_EQ(clean, 1); close(fd);
+  CHECK_EQ(hfsfs_open(img, 1, &fs), 0);
+  CHECK_EQ(clean_bit(img), 1);                    /* a read-only mount leaves the bit alone */
+  if (fs) hfsfs_close(fs);
+  CHECK_EQ(clean_bit(img), 1);
+  CHECK_EQ(hfsfs_open(img, 0, &fs), 0);
+  CHECK_EQ(clean_bit(img), 0);                    /* cleared before the first write */
+  fd = open(img, O_RDONLY); CHECK_EQ(vf_hfs_clean(fd, &clean), 0); CHECK_EQ(clean, 0); close(fd);
+  char vn[64]; CHECK_EQ(hfsfs_volname(fs, vn, sizeof vn), 0); CHECK(strcmp(vn, "Classic") == 0);
+  /* a mount that never closes (a crash, a yanked disk) leaves the bit clear: read-write is refused, read-only works */
+  hfsfs *again = NULL;
+  CHECK_EQ(hfsfs_open(img, 0, &again), -EROFS); CHECK(again == NULL);
+  CHECK_EQ(hfsfs_open(img, 1, &again), 0);
+  if (again) hfsfs_close(again);
+  CHECK_EQ(clean_bit(img), 0);
+  if (fs) hfsfs_close(fs);
+  CHECK_EQ(clean_bit(img), 1);
+  CHECK_EQ(hfsimg_check(img), 0);
+  fd = open(img, O_RDONLY); unsigned char z[512] = { 0 };
+  int zf = open(img, O_WRONLY); if (zf >= 0) { CHECK_EQ(pwrite(zf, z, 512, 1024), 512); close(zf); }
+  CHECK_EQ(vf_hfs_clean(fd, &clean), -EINVAL);    /* no MDB signature */
+  close(fd);
+  unlink(img);
+}
+
+int main(void) {
+  files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
+  resource_fork(); full_volume(); clean_bit_rules();
+  return CHECK_DONE();
+}
