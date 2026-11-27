@@ -3,6 +3,7 @@
 # usage: build.sh [lib|plugin]...   (default: lib); out of tree, into BUILD_DIR (default $MAVERICKS_BUILD_ROOT/vintagefs-109)
 #        lib    BUILD_DIR/libvimg.a (libvimg and libhfs)
 #        plugin BUILD_DIR/VintageImages.plugin (VF_TRACE=1: every slot call logged to syslog)
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT

@@ -1,4 +1,5 @@
 # platform: host-agnostic
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 : "${MAVERICKS_ROOT:=$(cd "$(dirname "${BASH_SOURCE:-$0}")/.." 2>/dev/null && pwd || pwd)}"
 export MAVERICKS_ROOT
 . "$MAVERICKS_ROOT/build/msc.sh"

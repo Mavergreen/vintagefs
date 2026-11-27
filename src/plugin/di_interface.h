@@ -3,6 +3,7 @@
  *           CCFPlugInDiskImage, which wraps a plug-in: each wrapper method loads one slot, tests it for NULL, and
  *           falls back to CDiskImage's default when it is. Offsets are bytes into the function table.
  *           Every slot left NULL here is one the wrappers test before calling. */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_DI_INTERFACE_H
 #define VF_DI_INTERFACE_H
 #include <CoreFoundation/CoreFoundation.h>

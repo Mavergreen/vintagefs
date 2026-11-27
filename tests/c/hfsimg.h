@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- test images: a fresh classic HFS volume formatted by libhfs, and hfsck's verdict on one */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_HFSIMG_H
 #define VF_HFSIMG_H
 #include <fcntl.h>

@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- NDIF: 10.9's own RdWr, Rdxx, ROCo and Rken against what 10.9 reads them as, then damage */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <stdlib.h>
 #include "check.h"
 #include "mem.h"

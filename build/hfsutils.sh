@@ -5,6 +5,7 @@
 #        hfsutils.sh flags       prints shell assignments VF_HFS_CFLAGS and VF_HFS_SRCS (libhfs), and VF_HFSCK_CFLAGS and
 #                                VF_HFSCK_SRCS (hfsck, for tests: it never ships), fetching into
 #                                $MAVERICKS_BUILD_ROOT/vintagefs-src first when the pins or patches changed
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT

@@ -1,6 +1,7 @@
 #!/bin/sh
 # platform: host-agnostic -- stevedore builds the pkg through shipyard's seams
 #   usage: package-pkg.sh     builds the plug-in and its updater into dist/vintagefs-<version>.pkg
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT

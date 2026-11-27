@@ -1,6 +1,7 @@
 #!/bin/sh
 # platform: host-agnostic -- clang22 and the pinned SDK build the updater on Linux and on a Mac alike
 #   usage: build-updater.sh     prints the built vintagefs-updater.app (x86_64, 10.9)
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT

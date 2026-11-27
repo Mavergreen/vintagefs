@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- DiskCopy 4.2: valid images, writes and their checksums, then malformed headers */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <pthread.h>
 #include <stdlib.h>
 #include "check.h"

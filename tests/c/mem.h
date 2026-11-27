@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- an in-memory vimg_io for the tests */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_MEM_H
 #define VF_MEM_H
 #include <errno.h>

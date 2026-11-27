@@ -2,6 +2,7 @@
 # platform: host-agnostic -- builds each tests/c/test_*.c against libvimg's sources with the host's clang22 and runs it
 # usage: run.sh [TEST...]   (default: every test); BUILD_DIR defaults to $MAVERICKS_BUILD_ROOT/vintagefs-tests
 #        VF_SANITIZE=1 (a Mac only) builds them with ASan and UBSan
+# spec: DETAILS.md -- SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT

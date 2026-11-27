@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- SHA-256 (FIPS 180-4) for the tests, so they need no crypto library */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_SHA256_H
 #define VF_SHA256_H
 #include <stdint.h>

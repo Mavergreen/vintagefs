@@ -4,6 +4,7 @@
  *       count at bcem offset 0x7c, then 12-byte entries -- a 3-byte start sector, a 1-byte chunk type, a 4-byte data
  *       fork offset and a 4-byte length -- in ascending sector order from 0, ending with type 0xff at the disk's sector
  *       count. Types: 0x00 zeros, 0x02 raw, 0x83 ADC (ROCo), 0x80 KenCode (Rken, not read here). */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <errno.h>
 #include <pthread.h>
 #include <stdlib.h>

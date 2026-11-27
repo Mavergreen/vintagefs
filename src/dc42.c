@@ -3,6 +3,7 @@
  *       an 84-byte big-endian header -- name length byte and name (to 63 bytes), data size at 0x40, tag size at 0x44,
  *       data checksum at 0x48, tag checksum at 0x4c, disk format at 0x50, format byte at 0x51, private word 0x0100 at
  *       0x52 -- then the data, then the tags. The checksum adds each big-endian 16-bit word and rotates right by one. */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <errno.h>
 #include <pthread.h>
 #include <stdlib.h>

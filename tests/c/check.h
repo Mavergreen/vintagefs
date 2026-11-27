@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- the tests' tiny harness: CHECK records a failure and continues */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_CHECK_H
 #define VF_CHECK_H
 #include <stdio.h>

@@ -3,6 +3,7 @@
  *       header (data offset, map offset, data length, map length); the map's type list at its offset 24, each type 8
  *       bytes (type, count-1, reference list offset); each reference 12 bytes (id, name offset, attributes and a 3-byte
  *       data offset); each resource's data a 4-byte length and the bytes. */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <errno.h>
 #include <stdlib.h>
 #include "vimg.h"

@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- reads a fixture file whole */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_SLURP_H
 #define VF_SLURP_H
 #include <stdio.h>

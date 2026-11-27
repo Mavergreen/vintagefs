@@ -1,6 +1,7 @@
 /* VintageImages.plugin: a DiskImages format plug-in that claims DiskCopy 4.2 and NDIF (RdWr, Rdxx, ROCo) images, which
  * 10.9 otherwise refuses, and serves their sectors through libvimg. Every other image is declined, so 10.9 treats it
  * exactly as before. DiskCopy 4.2 opens writable when its file is; NDIF opens read-only. */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <errno.h>

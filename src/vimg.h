@@ -1,4 +1,5 @@
 /* platform: host-agnostic -- libvimg: classic Mac disk images (DiskCopy 4.2, NDIF), with no host dependency */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VIMG_H
 #define VIMG_H
 #include <stddef.h>
