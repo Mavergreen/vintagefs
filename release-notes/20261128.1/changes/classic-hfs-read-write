@@ -1,0 +1,1 @@
+Disk images in Mac OS Standard format now mount read-write on a double-click, keeping resource forks and Finder info; this needs Mavergreen macFUSE.

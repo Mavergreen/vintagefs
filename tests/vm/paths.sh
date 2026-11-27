@@ -1,17 +1,19 @@
 #!/bin/sh
 # platform: macOS-only -- a macOS host with the 10.9 VM at `ssh -p 2222 localhost`: every way into the plug-in on 10.9
-# usage: paths.sh   (VM_SSH overrides the ssh command; needs passwordless sudo on the VM for the plug-in folder;
-#                    DMG_CODECS_PKG names a dmg-codecs pkg, else gh fetches its latest release)
+# usage: paths.sh [PKG]   (PKG: a vintagefs pkg, default dist/vintagefs-*.pkg from build/package-pkg.sh; the VM needs
+#                         Mavergreen macFUSE at components/macfuse/version or later, and passwordless sudo, to install
+#                         it; VM_SSH overrides the ssh command; DMG_CODECS_PKG names a dmg-codecs pkg, else gh fetches
+#                         its latest release)
 set -eu
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 MAVERICKS_ROOT="$R"; export MAVERICKS_ROOT
 . "$R/build/lib.sh"
-B="${BUILD_DIR:-$MAVERICKS_BUILD_ROOT/vintagefs-109}"
 VM_SSH="${VM_SSH:-ssh -p 2222 localhost}"
 W=/var/tmp/vintagefs-paths
-BUILD_DIR="$B" VF_TRACE="${VF_TRACE:-0}" sh "$R/build/build.sh" plugin
+vpkg="${1:-}"; [ -n "$vpkg" ] || vpkg="$(ls "$R"/dist/vintagefs-*.pkg 2>/dev/null | head -n 1)"
+[ -f "$vpkg" ] || { echo "paths.sh: no vintagefs pkg: run build/package-pkg.sh, or name one" >&2; exit 2; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/vf-paths.XXXXXX")"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/a"; cp -R "$B/VintageImages.plugin" "$T/a/"
+mkdir -p "$T/a"; cp "$vpkg" "$T/a/vintagefs.pkg"
 cp "$R"/tests/fixtures/dc42/*.image "$R"/tests/fixtures/dc42/*.hfs "$R"/tests/fixtures/ndif/*.data "$R"/tests/fixtures/ndif/*.rsrc \
   "$R/tests/vm/paths-vm.sh" "$T/a/"
 # spec: tests/vm/paths-vm.sh -- vintagefs and dmg-codecs installed together, each opening its own images

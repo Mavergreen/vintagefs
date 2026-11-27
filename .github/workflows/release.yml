@@ -158,6 +158,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v8
         with: { name: mavergreen-vintagefs, path: dist }
+      # spec: INGREDIENTS.md -- the pkg requires Mavergreen macFUSE at components/macfuse/version or later
+      - name: Fetch the pinned Mavergreen macFUSE
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v="$(tr -d '[:space:]' < components/macfuse/version)"
+          gh release download "$v" -R Mavergreen/macfuse -p "macfuse-$v.pkg" -p SHA256SUMS -D macfuse
+          (cd macfuse && grep " macfuse-$v.pkg\$" SHA256SUMS | sha256sum -c -)
+          mv "macfuse/macfuse-$v.pkg" dist/macfuse.pkg
       - name: Install this run's pkg on Mac OS X 10.9 and open DiskCopy 4.2 and NDIF images with it
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -166,7 +174,7 @@ jobs:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           envs: VF_VERSION_UNDER_TEST
           copyback: false
-          run: sh tests/installed-smoke.sh "dist/vintagefs-$VF_VERSION_UNDER_TEST.pkg" "$VF_VERSION_UNDER_TEST"
+          run: sh tests/installed-smoke.sh "dist/vintagefs-$VF_VERSION_UNDER_TEST.pkg" "$VF_VERSION_UNDER_TEST" dist/macfuse.pkg
 
   scan:
     needs: [ver, build]
