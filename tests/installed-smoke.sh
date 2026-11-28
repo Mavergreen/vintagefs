@@ -1,14 +1,15 @@
 #!/bin/sh
 # platform: macOS-only -- runs ON Mac OS X 10.9 (release.yml's vm-test guest, or the maintainer's VM): installer, hdiutil, sudo
-#   usage: installed-smoke.sh <PKG> <VERSION> [MACFUSE_PKG]
-#          installs MACFUSE_PKG when given (Mavergreen macFUSE, which PKG requires), then PKG, proves it is VERSION,
+#   usage: installed-smoke.sh <PKG> <VERSION> [DEP_PKG]...
+#          installs each DEP_PKG in order (Recaulk, then the Mavergreen macFUSE PKG requires), then PKG, proves it is VERSION,
 #          attaches a DiskCopy 4.2 and a ROCo image through it, mounts a copy of the DiskCopy 4.2 image read-write
 #          through the classic HFS bundle, writes, ejects and checks it, uninstalls with the mavergreen helper, and
 #          proves 10.9 then refuses the DiskCopy 4.2 image again. With no arguments, exits 77.
 # spec: shipyard check 29 -- a pkg-shipping repo installs its run's own pkg on 10.9 and runs it before publish
 set -eu
 [ "$#" -ge 2 ] || { echo "installed-smoke: needs <PKG> <VERSION>; only the 10.9 acceptance run passes them; skipping"; exit 77; }
-pkg=$1 ver=$2 mfpkg=${3:-}
+pkg=$1 ver=$2
+shift 2
 FSB=/System/Library/Filesystems/vintagefs_hfs.fs/Contents/Resources
 F="$(cd "$(dirname "$0")" && pwd)/fixtures"
 P=/Library/Plug-ins/DiskImages/VintageImages.plugin
@@ -25,7 +26,7 @@ trap 'for m in "$W"/m-*; do [ -d "$m" ] && hdiutil detach -force "$m" >/dev/null
 cp "$F/ndif/ROCo.data" "$W/roco.img"; cat "$F/ndif/ROCo.rsrc" > "$W/roco.img/..namedfork/rsrc"
 xattr -wx com.apple.FinderInfo "$(printf rohdddsk | xxd -p)000000000000000000000000000000000000000000000000" "$W/roco.img"
 
-if [ -n "$mfpkg" ]; then sudo installer -pkg "$mfpkg" -target / || fail "cannot install $mfpkg"; fi
+for dep in "$@"; do sudo installer -pkg "$dep" -target / || fail "cannot install $dep"; done
 sudo installer -pkg "$pkg" -target /
 got="$(pkgutil --pkg-info dev.mavergreen.vintagefs | awk '$1 == "version:" { print $2 }')"
 [ "$got" = "$ver" ] || fail "the installed dev.mavergreen.vintagefs is '$got', want $ver"

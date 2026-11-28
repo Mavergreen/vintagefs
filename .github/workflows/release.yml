@@ -186,14 +186,19 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v8
         with: { name: mavergreen-vintagefs, path: dist }
-      # spec: INGREDIENTS.md -- the pkg requires Mavergreen macFUSE at components/macfuse/version or later
-      - name: Fetch the pinned Mavergreen macFUSE
+      # spec: INGREDIENTS.md -- the pkg requires Mavergreen macFUSE at components/macfuse/version or later, and that
+      #       macFUSE requires the Recaulk its own components/recaulk/version names, so the guest installs both first
+      - name: Fetch the pinned Mavergreen macFUSE and the Recaulk it requires
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           v="$(tr -d '[:space:]' < components/macfuse/version)"
           gh release download "$v" -R Mavergreen/macfuse -p "macfuse-$v.pkg" -p SHA256SUMS -D macfuse
           (cd macfuse && grep " macfuse-$v.pkg\$" SHA256SUMS | sha256sum -c -)
           mv "macfuse/macfuse-$v.pkg" dist/macfuse.pkg
+          rc="$(gh api "repos/Mavergreen/macfuse/contents/components/recaulk/version?ref=$v" --jq .content | base64 -d | tr -d '[:space:]')"
+          gh release download "$rc" -R Mavergreen/recaulk -p "recaulk-$rc.pkg" -p SHA256SUMS -D recaulk
+          (cd recaulk && grep " recaulk-$rc.pkg\$" SHA256SUMS | sha256sum -c -)
+          mv "recaulk/recaulk-$rc.pkg" dist/recaulk.pkg
       - name: Install this run's pkg on Mac OS X 10.9 and open DiskCopy 4.2 and NDIF images with it
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -202,7 +207,7 @@ jobs:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           envs: VF_VERSION_UNDER_TEST
           copyback: false
-          run: sh tests/installed-smoke.sh "dist/vintagefs-$VF_VERSION_UNDER_TEST.pkg" "$VF_VERSION_UNDER_TEST" dist/macfuse.pkg
+          run: sh tests/installed-smoke.sh "dist/vintagefs-$VF_VERSION_UNDER_TEST.pkg" "$VF_VERSION_UNDER_TEST" dist/recaulk.pkg dist/macfuse.pkg
 
   scan:
     needs: [ver, build]
