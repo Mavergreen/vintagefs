@@ -352,6 +352,20 @@ static void rename_on_a_full_catalog(void) {
   done(fs, img);
 }
 
+/* a rename that replaces something clears the destination first; when the rename itself then
+ * fails, the destination must still be there (here: a folder moved into its own subfolder, over an empty folder) */
+static void a_failed_replacing_rename_keeps_the_destination(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  struct stat st;
+  CHECK_EQ(hfsfs_mkdir(fs, "/Outer"), 0);
+  CHECK_EQ(hfsfs_mkdir(fs, "/Outer/Inner"), 0);
+  CHECK_EQ(hfsfs_mkdir(fs, "/Outer/Inner/Empty"), 0);
+  CHECK(hfsfs_rename(fs, "/Outer", "/Outer/Inner/Empty") < 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/Outer/Inner/Empty", &st), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/Outer", &st), 0);
+  done(fs, img);
+}
+
 /* names at HFS's 31-byte limit, as macOS sends them (decomposed): 31 MacRoman bytes work, 32 do not */
 static void names_at_the_limit(void) {
   char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
@@ -451,6 +465,6 @@ static void times(void) {
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
   resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk(); rename_on_a_full_catalog(); names_at_the_limit(); same_file_twice();
-  a_descriptor_after_access_is_gone();
+  a_descriptor_after_access_is_gone(); a_failed_replacing_rename_keeps_the_destination();
   return CHECK_DONE();
 }

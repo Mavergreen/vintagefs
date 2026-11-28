@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/xattr.h>
@@ -185,6 +186,11 @@ int hfsfs_mkdir(hfsfs *fs, const char *path) { return simple(fs, path, hfs_mkdir
 int hfsfs_rmdir(hfsfs *fs, const char *path) { return simple(fs, path, hfs_rmdir); }
 int hfsfs_unlink(hfsfs *fs, const char *path) { return simple(fs, path, hfs_delete); }
 
+/* removes the entry at MP, a folder (it must be empty) or a file */
+static int remove_entry(hfsvol *vol, const char *mp, int isdir) {
+  return (isdir ? hfs_rmdir(vol, mp) : hfs_delete(vol, mp)) == -1 ? err() : 0;
+}
+
 int hfsfs_rename(hfsfs *fs, const char *from, const char *to) {
   MACPATH(mf, from);
   MACPATH(mt, to);
@@ -193,14 +199,35 @@ int hfsfs_rename(hfsfs *fs, const char *from, const char *to) {
   LOCK(); errno = 0;
   if (hfs_stat(fs->vol, mf, &s) == -1) r = err();
   else if (hfs_stat(fs->vol, mt, &d) == 0 && d.cnid != s.cnid) {
-    /* POSIX rename replaces the destination; libhfs's refuses it, or moves into a folder, so clear the way first.
-       The same entry under another case of its name is a rename, never a replacement. */
-    if (d.flags & HFS_ISDIR) {
-      if (!(s.flags & HFS_ISDIR)) r = -EISDIR;
-      else if (d.u.dir.valence) r = -ENOTEMPTY;
-      else if (hfs_rmdir(fs->vol, mt) == -1) r = err();
-    } else if (s.flags & HFS_ISDIR) r = -ENOTDIR;
-    else if (hfs_delete(fs->vol, mt) == -1) r = err();
+    /* POSIX rename replaces the destination; libhfs's refuses it, or moves into a folder. The same entry under
+       another case of its name is a rename, never a replacement. The destination is moved aside, not removed,
+       until the rename has worked, so a rename that fails leaves it where it was. */
+    int isdir = (d.flags & HFS_ISDIR) != 0;
+    if (isdir && !(s.flags & HFS_ISDIR)) r = -EISDIR;
+    else if (isdir && d.u.dir.valence) r = -ENOTEMPTY;
+    else if (!isdir && (s.flags & HFS_ISDIR)) r = -ENOTDIR;
+    else {
+      const char *colon = strrchr(mt, ':');
+      size_t plen = (size_t)(colon - mt);
+      char aside[plen + 32];
+      hfsdirent x;
+      for (unsigned k = 0; ; k++) {
+        snprintf(aside, sizeof aside, "%.*s%svintagefs-%lu-%u", (int)plen, mt, plen ? ":" : "", d.cnid, k);
+        if (hfs_stat(fs->vol, aside, &x) == -1) break;
+      }
+      errno = 0;
+      if (hfs_rename(fs->vol, mt, aside) == -1) r = err();
+      else if (hfs_rename(fs->vol, mf, mt) == -1) {
+        r = err();
+        hfs_rename(fs->vol, aside, mt);
+      } else if ((r = remove_entry(fs->vol, aside, isdir)) < 0) {
+        /* the replaced entry cannot go (a file still open, say): undo, and refuse the rename as before */
+        hfs_rename(fs->vol, mt, mf);
+        hfs_rename(fs->vol, aside, mt);
+      }
+      UNLOCK();
+      return r;
+    }
   }
   if (r == 0 && hfs_rename(fs->vol, mf, mt) == -1) r = err();
   UNLOCK();
