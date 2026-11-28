@@ -1,4 +1,4 @@
-/* platform: host-agnostic -- the bundle's checker: hfsutils' hfsck, reporting only */
+/* platform: host-agnostic -- the bundle's checker: hfsutils' hfsck on the MDB, then verify.h on the structure; reporting only */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef VF_CHECK_H_
 #define VF_CHECK_H_

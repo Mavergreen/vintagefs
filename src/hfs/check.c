@@ -2,12 +2,15 @@
  *           build/hfsutils.sh) */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
 /* platform: hfsck.h includes libhfs.h, which includes hfs.h, which has no include guard */
 #define VF_HFSAPI_H
 #include "../hfsck/hfsck.h"
 #include "check.h"
+#include "verify.h"
 
 /* hfsck's option word: no HFSCK_REPAIR, so every check only reports */
 int options;
@@ -24,6 +27,8 @@ int ask(char *question, ...) {
   return 0;
 }
 
+static void say(void *ctx, const char *problem) { (void)ctx; printf("%s.\n", problem); }
+
 int vf_check(const char *device, int *problems) {
   hfsvol vol;
   options = 0; found = 0;
@@ -39,5 +44,13 @@ int vf_check(const char *device, int *problems) {
   vol.flags |= HFS_VOL_MOUNTED;
   v_close(&vol);
   *problems = found + (fatal ? 1 : 0);
+  /* hfsck checks the MDB; its volume and B*-tree checks are stubs in 3.2.6, so the structure is checked here */
+  if (fatal) return 0;
+  int fd = open(device, O_RDONLY);
+  if (fd < 0) return -errno;
+  int n = vf_verify(fd, say, NULL);
+  close(fd);
+  if (n < 0) return n;
+  *problems += n;
   return 0;
 }
