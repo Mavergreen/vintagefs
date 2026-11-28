@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/xattr.h>
+#include <syslog.h>
 #include <unistd.h>
 #include "hfsfs.h"
 #include "finfo.h"
@@ -29,7 +30,7 @@ static pthread_mutex_t vf_lock = PTHREAD_MUTEX_INITIALIZER;
 /* spec: Inside Macintosh: Files 2-58 -- an HFS fork's length is a signed 32-bit LongInt */
 #define VF_MAX_FORK 0x7fffffffL
 
-struct hfsfs { hfsvol *vol; int readonly; };
+struct hfsfs { hfsvol *vol; int readonly; int syncfd; };
 
 static int err(void) { return errno ? -errno : -EIO; }
 
@@ -110,15 +111,38 @@ int hfsfs_open(const char *device, int readonly, hfsfs **out) {
   UNLOCK();
   if (r < 0) { free(fs); return r; }
   fs->readonly = readonly;
+  /* platform: libhfs keeps its descriptor to itself; any descriptor on the same device fsyncs it */
+  fs->syncfd = readonly ? -1 : open(device, O_RDONLY);
   *out = fs;
   return 0;
 }
 
+/* LOCK held */
+static int sync_locked(hfsfs *fs) {
+  if (fs->readonly) return 0;
+  errno = 0;
+  if (hfs_flush(fs->vol) < 0) return err();
+  return fs->syncfd >= 0 && fsync(fs->syncfd) < 0 ? -errno : 0;
+}
+
 void hfsfs_close(hfsfs *fs) {
   LOCK();
-  hfs_umount(fs->vol);  /* libhfs sets the clean bit in its final MDB write */
+  /* platform: libhfs flushes its cache in block order at unmount, and the MDB (block 2) would go before the catalog
+     and data it vouches for: so everything else goes first, under an MDB that still says "in use", then the
+     clean one */
+  int r = sync_locked(fs);
+  if (r < 0) syslog(LOG_ERR, "close: could not write the volume (%s): leaving it marked in use", strerror(-r));
+  else hfs_umount(fs->vol);
+  if (fs->syncfd >= 0) { fsync(fs->syncfd); close(fs->syncfd); }
   UNLOCK();
   free(fs);
+}
+
+int hfsfs_sync(hfsfs *fs) {
+  LOCK();
+  int r = sync_locked(fs);
+  UNLOCK();
+  return r;
 }
 
 int hfsfs_getattr(hfsfs *fs, const char *path, struct stat *st) {

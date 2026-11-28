@@ -106,6 +106,7 @@ static int op_write(const char *path, const char *buf, size_t n, off_t off, stru
 }
 
 static int op_release(const char *path, struct fuse_file_info *fi) { (void)path; return hfsfs_release(g_fs, fi->fh); }
+static int op_fsync(const char *path, int datasync, struct fuse_file_info *fi) { (void)path; (void)datasync; (void)fi; return hfsfs_sync(g_fs); }
 
 static int op_statfs(const char *path, struct statfs *sf) {
   (void)path;
@@ -155,7 +156,7 @@ static const struct fuse_operations ops = {
   .rename = op_rename, .chmod = op_chmod, .chown = op_chown, .truncate = op_truncate, .open = op_open,
   .read = op_read, .write = op_write, .statfs = op_statfs, .release = op_release, .setxattr = op_setxattr,
   .getxattr = op_getxattr, .listxattr = op_listxattr, .removexattr = op_removexattr, .init = op_init,
-  .destroy = op_destroy, .create = op_create, .utimens = op_utimens, .chflags = op_chflags,
+  .destroy = op_destroy, .create = op_create, .utimens = op_utimens, .chflags = op_chflags, .fsync = op_fsync,
 };
 
 /* libfuse, loaded only by the mount (DiskArbitration runs the probe and the checker as root too, and they need none of

@@ -1,9 +1,9 @@
 libhfs: write the catalog record after every write and truncate
 
 hfs_write and hfs_truncate changed only the handle's copy of the catalog record, written back at close, so
-hfs_stat by path (how a FUSE server answers getattr) saw the old size until then, and a crash or a
-forced unmount lost the new size of every open file. FuseHFS's forks made the same change (f_flush at
-the end of both).
+hfs_stat by path (how a FUSE server answers getattr) saw the old size until then. FuseHFS's forks made
+the same change (f_flush at the end of both). The record goes to libhfs's block cache, not the disk:
+hfsfs_sync (fsync(2)) and the unmount put it there.
 
 diff --git a/libhfs/hfs.c b/libhfs/hfs.c
 index 2aa212d..1884e29 100644

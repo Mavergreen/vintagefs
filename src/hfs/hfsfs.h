@@ -22,6 +22,8 @@ typedef struct hfsfs hfsfs;
 int hfsfs_open(const char *device, int readonly, hfsfs **out);
 /* flushes and unmounts; read-write, it sets the clean bit as the last write */
 void hfsfs_close(hfsfs *);
+/* puts every change on the disk, the volume still marked in use: fsync(2) and FUSE's flush */
+int hfsfs_sync(hfsfs *);
 
 int hfsfs_getattr(hfsfs *, const char *path, struct stat *);
 /* calls FILL once per entry (not "." or ".."), stopping early if FILL returns non-zero */

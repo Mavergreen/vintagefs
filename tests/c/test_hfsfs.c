@@ -1,6 +1,8 @@
 /* platform: host-agnostic -- hfsfs: a classic HFS volume served by path, as FUSE asks, with forks, Finder info and the
  *           "unmounted cleanly" bit; every image is then checked by hfsutils' hfsck */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -25,6 +27,23 @@ static int clean_bit(const char *img) {
   if (fd < 0 || pread(fd, m, sizeof m, 1024) != (ssize_t)sizeof m) { if (fd >= 0) close(fd); return -1; }
   close(fd);
   return (m[10] << 8 | m[11]) >> 8 & 1;
+}
+
+/* every write libhfs makes while TRACING: where it landed, and whether it carried an MDB with the clean bit set */
+static int tracing, nwrites;
+static struct { off_t at; int clean_mdb; } writes[4096];
+/* platform: libhfs is linked into this program, so its write() binds to this one first */
+ssize_t write(int fd, const void *buf, size_t n) {
+  static ssize_t (*real)(int, const void *, size_t);
+  if (!real) real = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+  if (tracing && nwrites < 4096) {
+    off_t at = lseek(fd, 0, SEEK_CUR);
+    const unsigned char *b = buf;
+    writes[nwrites].at = at;
+    writes[nwrites].clean_mdb = at <= 1024 && at + (off_t)n >= 1024 + 12 && (b[1024 - at + 10] & 1);
+    nwrites++;
+  }
+  return real(fd, buf, n);
 }
 
 static hfsfs *fresh(char *img, size_t n, unsigned long bytes) {
@@ -257,6 +276,56 @@ static void clean_bit_rules(void) {
   unlink(img);
 }
 
+/* closing writes everything else first, and the MDB that says "unmounted cleanly" last (the alternate MDB, in the
+   volume's second-to-last sector, may follow it): an eject cut short never leaves a clean bit over a torn volume */
+static void clean_bit_last(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  unsigned char w[40000]; pattern(w, sizeof w, 7); uint64_t fh;
+  struct stat is; CHECK_EQ(stat(img, &is), 0);
+  CHECK_EQ(hfsfs_mkdir(fs, "/F"), 0);
+  CHECK_EQ(hfsfs_create(fs, "/F/Doc", &fh), 0);
+  CHECK_EQ(hfsfs_write(fs, fh, w, sizeof w, 0), (ssize_t)sizeof w);
+  CHECK_EQ(hfsfs_release(fs, fh), 0);
+  nwrites = 0; tracing = 1;
+  hfsfs_close(fs);
+  tracing = 0;
+  int clean_at = -1, last_other = -1;
+  for (int i = 0; i < nwrites; i++) {
+    if (writes[i].clean_mdb) { if (clean_at < 0) clean_at = i; }
+    else if (writes[i].at != is.st_size - 1024) last_other = i;
+  }
+  CHECK(clean_at >= 0); CHECK(last_other < clean_at);
+  done(NULL, img);
+}
+
+/* a sync puts every change on the disk, so a crash after it loses nothing */
+static void sync_reaches_disk(void) {
+  char img[1024], copy[1100]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  unsigned char w[30000], r[30000]; pattern(w, sizeof w, 9); uint64_t fh;
+  CHECK_EQ(hfsfs_create(fs, "/Kept", &fh), 0);
+  CHECK_EQ(hfsfs_write(fs, fh, w, sizeof w, 0), (ssize_t)sizeof w);
+  CHECK_EQ(hfsfs_sync(fs), 0);
+  /* the crash: copy the disk as it is now, the volume still open */
+  snprintf(copy, sizeof copy, "%s.crash", img);
+  int in = open(img, O_RDONLY), out = open(copy, O_WRONLY | O_CREAT | O_TRUNC, 0600); ssize_t k; char b[65536];
+  while (in >= 0 && out >= 0 && (k = read(in, b, sizeof b)) > 0) CHECK_EQ(write(out, b, (size_t)k), k);
+  if (in >= 0) close(in); if (out >= 0) close(out);
+  hfsfs *after = NULL; struct stat st;
+  CHECK_EQ(hfsfs_open(copy, 1, &after), 0);
+  if (after) {
+    CHECK_EQ(hfsfs_getattr(after, "/Kept", &st), 0); CHECK_EQ(st.st_size, (off_t)sizeof w);
+    uint64_t rh; memset(r, 0, sizeof r);
+    if (hfsfs_openfile(after, "/Kept", 0, &rh) == 0) {
+      CHECK_EQ(hfsfs_read(after, rh, r, sizeof r, 0), (ssize_t)sizeof r); CHECK(memcmp(w, r, sizeof w) == 0);
+      hfsfs_release(after, rh);
+    } else CHECK(0);
+    hfsfs_close(after);
+  }
+  unlink(copy);
+  hfsfs_release(fs, fh);
+  done(fs, img);
+}
+
 /* modification times: set, left alone, or now, in both encodings FUSE may use (macOS's -1/-2 and Linux's) */
 static void times(void) {
   char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
@@ -283,6 +352,6 @@ static void times(void) {
 
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
-  resource_fork(); full_volume(); clean_bit_rules(); times();
+  resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk();
   return CHECK_DONE();
 }
