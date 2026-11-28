@@ -108,6 +108,21 @@ hfs_bundle() {
   o=$(raw "$O/dirty.hfs"); m=$(mnt "$o")
   [ -n "$m" ] && ours_ro "$m" && ok "a dirty volume mounts read-only next time" || no "dirty volume: $o / $(how "$m")"
   eject "$(dsk "$o")"
+  # spec: 2026-11-27-vintagefs-hfs plan Review Focus 4 -- the disk yanked mid-write: dirty, so read-only next time;
+  #       or, if the server finished first, clean and read-write
+  cp raw800k.hfs "$O/yank.hfs"; o=$(raw "$O/yank.hfs"); m=$(mnt "$o"); d=$(dsk "$o")
+  if [ -n "$m" ] && ours_rw "$m"; then
+    dd if=/dev/urandom of="$m/big" bs=16k count=40 2>/dev/null & w=$!
+    sleep 1; hdiutil detach -force "$d" >/dev/null 2>&1; wait $w 2>/dev/null
+    o=$(raw "$O/yank.hfs"); m=$(mnt "$o")
+    case "$(cbit "$O/yank.hfs" 0)" in
+      0) [ -n "$m" ] && ours_ro "$m" && ok "yanked mid-write: dirty, mounted read-only next time" || no "yanked, dirty: $o / $(how "$m")" ;;
+      1) [ -n "$m" ] && ours_rw "$m" && ok "yanked mid-write after the server finished: clean and read-write" || no "yanked, clean: $o / $(how "$m")" ;;
+      *) no "yanked: cannot read the clean bit" ;;
+    esac
+    [ -n "$m" ] && grep -qx "classic hfs check" "$m/hello.txt" && ok "yanked mid-write: what was there still reads" || no "yanked: hello.txt unreadable"
+    eject "$(dsk "$o")"
+  else no "yank: $o / $(how "$m")"; fi
   o=$(img "$O/hfsplus.dmg"); m=$(mnt "$o")
   [ -n "$m" ] && apples "$m" && ok "HFS+ still mounts through Apple's hfs.fs" || no "HFS+: $o / $(how "$m")"
   eject "$(dsk "$o")"

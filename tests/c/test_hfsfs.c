@@ -352,6 +352,54 @@ static void rename_on_a_full_catalog(void) {
   done(fs, img);
 }
 
+/* names at HFS's 31-byte limit, as macOS sends them (decomposed): 31 MacRoman bytes work, 32 do not */
+static void names_at_the_limit(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  uint64_t fh; struct stat st;
+  char n31[40] = "/", n31nfd[40] = "/", n32nfd[40] = "/";
+  memset(n31 + 1, 'a', 31);
+  memset(n31nfd + 1, 'b', 30); memcpy(n31nfd + 31, "e\xcc\x81", 4);   /* 30 + e-acute: 33 bytes, 31 in MacRoman */
+  memset(n32nfd + 1, 'c', 31); memcpy(n32nfd + 32, "e\xcc\x81", 4);   /* 32 in MacRoman */
+  CHECK_EQ(hfsfs_create(fs, n31, &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_create(fs, n31nfd, &fh), 0); hfsfs_release(fs, fh);
+  CHECK_EQ(hfsfs_getattr(fs, n31nfd, &st), 0);
+  CHECK_EQ(hfsfs_create(fs, n32nfd, &fh), -ENAMETOOLONG);
+  CHECK_EQ(hfsfs_rename(fs, n31, n32nfd), -ENAMETOOLONG);
+  CHECK_EQ(hfsfs_getattr(fs, n31, &st), 0);
+  CHECK_EQ(hfsfs_mkdir(fs, n32nfd), -ENAMETOOLONG);
+  struct listing l = { 0 }; CHECK_EQ(hfsfs_readdir(fs, "/", fill, &l), 0); CHECK_EQ(l.n, 2);
+  done(fs, img);
+}
+
+/* one file open twice for writing, and its data written while another handle sets its resource fork (as ditto
+   does): each sees the other's writes, and neither undoes the other */
+static void same_file_twice(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  unsigned char a[5000], b[5000], rf[7000], r[10000]; pattern(a, sizeof a, 11); pattern(b, sizeof b, 12); pattern(rf, sizeof rf, 13);
+  uint64_t h1, h2; struct stat st;
+  CHECK_EQ(hfsfs_create(fs, "/Twice", &h1), 0);
+  CHECK_EQ(hfsfs_openfile(fs, "/Twice", 1, &h2), 0);
+  CHECK_EQ(hfsfs_write(fs, h1, a, sizeof a, 0), (ssize_t)sizeof a);
+  CHECK_EQ(hfsfs_write(fs, h2, b, sizeof b, 5000), (ssize_t)sizeof b);
+  CHECK_EQ(hfsfs_read(fs, h1, r, sizeof r, 0), 10000); CHECK(memcmp(r, a, 5000) == 0 && memcmp(r + 5000, b, 5000) == 0);
+  CHECK_EQ(hfsfs_setxattr(fs, "/Twice", "com.apple.ResourceFork", rf, sizeof rf, 0, 0), 0);
+  CHECK_EQ(hfsfs_write(fs, h1, a, 100, 10000), 100);
+  CHECK_EQ(hfsfs_release(fs, h2), 0);
+  CHECK_EQ(hfsfs_release(fs, h1), 0);
+  CHECK_EQ(hfsfs_getattr(fs, "/Twice", &st), 0); CHECK_EQ(st.st_size, 10100);
+  unsigned char back[7000];
+  CHECK_EQ(hfsfs_getxattr(fs, "/Twice", "com.apple.ResourceFork", back, sizeof back, 0), 7000); CHECK(memcmp(back, rf, 7000) == 0);
+  hfsfs_close(fs); fs = NULL;
+  CHECK_EQ(hfsfs_open(img, 1, &fs), 0);
+  if (fs) {
+    uint64_t h; CHECK_EQ(hfsfs_openfile(fs, "/Twice", 0, &h), 0);
+    CHECK_EQ(hfsfs_read(fs, h, r, sizeof r, 0), 10000); CHECK(memcmp(r, a, 5000) == 0 && memcmp(r + 5000, b, 5000) == 0);
+    hfsfs_release(fs, h);
+    CHECK_EQ(hfsfs_getxattr(fs, "/Twice", "com.apple.ResourceFork", back, sizeof back, 0), 7000); CHECK(memcmp(back, rf, 7000) == 0);
+  }
+  done(fs, img);
+}
+
 /* modification times: set, left alone, or now, in both encodings FUSE may use (macOS's -1/-2 and Linux's) */
 static void times(void) {
   char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
@@ -378,6 +426,6 @@ static void times(void) {
 
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
-  resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk(); rename_on_a_full_catalog();
+  resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk(); rename_on_a_full_catalog(); names_at_the_limit(); same_file_twice();
   return CHECK_DONE();
 }
