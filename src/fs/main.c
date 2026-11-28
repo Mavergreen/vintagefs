@@ -177,6 +177,19 @@ static int wait_mounted(pid_t server, const char *mnt, const char *bsd) {
   return 1;
 }
 
+/* spec: 2026-11-27-vintagefs-design.md -- a server that fails after the mount (root's, after the drop) leaves the kernel's mount
+ *       behind, dead; the mount program removes its own: macfuse, from /dev/BSD (MNT_NOWAIT: a dead mount blocks) */
+static void drop_dead_mount(const char *bsd) {
+  char want[80]; struct statfs *mp; int n = getmntinfo(&mp, MNT_NOWAIT);
+  snprintf(want, sizeof want, "/dev/%s", bsd);
+  for (int i = 0; i < n; i++)
+    if (strcmp(mp[i].f_mntfromname, want) == 0 && strcmp(mp[i].f_fstypename, "macfuse") == 0) {
+      int u = unmount(mp[i].f_mntonname, MNT_FORCE);
+      syslog(LOG_NOTICE, "mount %s: removed the dead mount on %s%s%s", bsd, mp[i].f_mntonname, u ? ": " : "",
+             u ? strerror(errno) : "");
+    }
+}
+
 static int mount_role(int argc, char **argv, int by_hand) {
   int ro = 0, i = 1;
   signal(SIGCHLD, SIG_DFL);
@@ -232,6 +245,7 @@ static int mount_role(int argc, char **argv, int by_hand) {
   }
   close(3);
   int r = wait_mounted(server, mnt, bsd);
+  if (r) drop_dead_mount(bsd);
   syslog(LOG_NOTICE, "mount %s: %s", bsd, r ? "failed" : "mounted");
   return r;
 }

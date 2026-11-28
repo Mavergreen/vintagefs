@@ -86,6 +86,15 @@ hfs_bundle() {
       no "a mount by root: hello.txt belongs to uid $(stat -f %u "$O/rootmnt/hello.txt")"
     sudo -n umount "$O/rootmnt"
   else no "root could not mount $d"; fi
+  # spec: 2026-11-27-vintagefs-design.md -- root reads only the MDB before it mounts, so a volume whose catalog is broken mounts, then its
+  #       server fails after the drop; the mount program must not leave that dead mount behind
+  cp raw800k.hfs "$O/broken.hfs"; printf '\000\000' | dd of="$O/broken.hfs" bs=1 seek=$((1024 + 152)) conv=notrunc 2>/dev/null
+  d=$(hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$O/broken.hfs" | awk '/^\/dev\/disk/ { print $1; exit }')
+  mkdir -p "$O/brokenmnt"
+  if sudo -n "$FSB/mount_vintagefs_hfs" "$d" "$O/brokenmnt"; then no "a volume with no catalog mounted by root"
+  elif mount | grep -q "/brokenmnt ("; then no "a failed mount by root left a dead mount"
+  else ok "a failed mount by root leaves no mount behind"; fi
+  sudo -n umount -f "$O/brokenmnt" 2>/dev/null; eject "$d"
   eject "$d"
   [ "$(cbit "$O/root.hfs" 0)" = 1 ] && fsck_n -imagekey diskimage-class=CRawDiskImage "$O/root.hfs" &&
     ok "a mount by root ejects clean" || no "a mount by root left the volume dirty or unsound"
