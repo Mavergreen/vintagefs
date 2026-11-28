@@ -78,8 +78,11 @@ hfs_bundle() {
   if sudo -n "$FSB/mount_vintagefs_hfs" "$d" "$O/rootmnt"; then
     su=$(ps -axo uid=,command= | awk -v d="$d" '/mount_vintagefs_hfs/ && index($0, d " ") { print $1; exit }')
     [ -n "$su" ] && [ "$su" = "$(id -u _vintagefs)" ] && ok "a mount by root serves as _vintagefs" || no "a mount by root serves as uid '$su'"
-    grep -qx "classic hfs check" "$O/rootmnt/hello.txt" && echo root > "$O/rootmnt/byroot" &&
-      [ "$(cat "$O/rootmnt/byroot")" = root ] && ok "a mount by root reads and writes" || no "a mount by root: read or write failed"
+    grep -qx "classic hfs check" "$O/rootmnt/hello.txt" && echo user > "$O/rootmnt/byuser" &&
+      [ "$(cat "$O/rootmnt/byuser")" = user ] && ok "a mount by root: the logged-in user reads and writes" ||
+      no "a mount by root: the logged-in user cannot read or write"
+    [ "$(stat -f %u "$O/rootmnt/hello.txt")" = "$(id -u)" ] && ok "a mount by root: files belong to whoever looks" ||
+      no "a mount by root: hello.txt belongs to uid $(stat -f %u "$O/rootmnt/hello.txt")"
     sudo -n umount "$O/rootmnt"
   else no "root could not mount $d"; fi
   eject "$d"

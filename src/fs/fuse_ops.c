@@ -31,9 +31,13 @@ static int (*g_drop)(void);
 static const char *g_device;  /* set when root mounts: the volume is opened after the drop */
 static int g_readonly;
 
+/* platform: HFS keeps no owners, and DiskArbitration mounts it noowners: like 10.9's own HFS driver then, every
+ *           file belongs to whoever asks (a mount by root serves everyone, as _vintagefs) */
 static void to_attr(const struct stat *st, struct fuse_darwin_attr *a) {
+  struct fuse_context *c = p_context();
   memset(a, 0, sizeof *a);
-  a->ino = st->st_ino; a->mode = st->st_mode; a->nlink = st->st_nlink; a->uid = st->st_uid; a->gid = st->st_gid;
+  a->ino = st->st_ino; a->mode = st->st_mode; a->nlink = st->st_nlink;
+  a->uid = c ? c->uid : st->st_uid; a->gid = c ? c->gid : st->st_gid;
   a->size = st->st_size; a->blocks = st->st_blocks; a->blksize = st->st_blksize;
   a->atimespec = st->st_atimespec; a->mtimespec = st->st_mtimespec; a->ctimespec = st->st_ctimespec;
   a->btimespec = st->st_birthtimespec;
