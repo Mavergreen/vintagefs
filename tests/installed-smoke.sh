@@ -49,7 +49,7 @@ out="$(hdiutil attach -nobrowse "$W/rw.image" 2>&1)" || fail "rw.image does not 
 d="$(printf '%s\n' "$out" | awk '/^\/dev\/disk/ { print $1; exit }')"
 m="$(printf '%s\n' "$out" | awk -F'\t' '/^\/dev\/disk/ && $NF ~ /\// { m = $NF; sub(/^ +/, "", m); print m; exit }')"
 line="$(mount | awk -v m="$m" 'index($0, " on " m " (") { print; exit }')"
-case "$line" in vintagefs_hfs@*read-only*|"") fail "rw.image is not mounted read-write by vintagefs: $line" ;; vintagefs_hfs@*) ;; *) fail "rw.image is not vintagefs's: $line" ;; esac
+case "$line" in /dev/disk*"(macfuse,"*read-only*|"") fail "rw.image is not mounted read-write by vintagefs: $line" ;; /dev/disk*"(macfuse,"*) ;; *) fail "rw.image is not vintagefs's: $line" ;; esac
 echo "written on 10.9" > "$m/smoke.txt" || fail "cannot write to $m"
 [ "$(cat "$m/smoke.txt")" = "written on 10.9" ] || fail "smoke.txt does not read back"
 hdiutil detach "$d" >/dev/null || fail "rw.image does not eject"

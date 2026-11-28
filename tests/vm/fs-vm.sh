@@ -29,7 +29,7 @@ trap cleanup EXIT
 n=0; while [ $n -lt 30 ] && ! mount | grep -q " on $M "; do sleep 1; n=$((n + 1)); done
 line=$(mount | grep " on $M ")
 if [ -n "$line" ]; then ok "mounted: $line"; else echo "FAIL: not mounted in 30 s: $(cat "$O/fs.log")"; exit 1; fi
-case "$line" in "vintagefs_hfs@${d#/dev/} on "*) ok "fsname names the disk" ;; *) no "fsname: $line" ;; esac
+case "$line" in "/dev/${d#/dev/} on "*) ok "fsname names the disk" ;; *) no "fsname: $line" ;; esac
 [ "$(clean_bit "$d")" = 0 ] && ok "clean bit cleared while mounted read-write" || no "clean bit still set while mounted"
 
 grep -qx "classic hfs check" "$M/hello.txt" && ok "reads hello.txt" || no "hello.txt: $(cat "$M/hello.txt" 2>&1)"

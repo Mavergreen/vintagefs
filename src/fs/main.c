@@ -161,10 +161,10 @@ static int drop(void) {
   return r;
 }
 
-/* until MNT holds this disk's mount (fsname vintagefs_hfs@BSD) or the server exits: 0 mounted, else non-zero */
+/* until MNT holds this disk's mount (fsname /dev/BSD) or the server exits: 0 mounted, else non-zero */
 static int wait_mounted(pid_t server, const char *mnt, const char *bsd) {
   char want[80]; struct statfs sf; int st;
-  snprintf(want, sizeof want, "vintagefs_hfs@%s", bsd);
+  snprintf(want, sizeof want, "/dev/%s", bsd);
   for (int i = 0; i < MOUNT_WAIT_S * 10; i++) {
     if (statfs(mnt, &sf) == 0 && strcmp(sf.f_mntfromname, want) == 0) return 0;
     if (waitpid(server, &st, WNOHANG) == server) return WIFEXITED(st) && WEXITSTATUS(st) ? WEXITSTATUS(st) : 1;

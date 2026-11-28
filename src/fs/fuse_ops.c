@@ -247,11 +247,15 @@ int vf_fuse_main(const struct vf_mount *m) {
     return 1;
   }
   opt_escape(vn, evn, sizeof evn); opt_escape(m->bsdname, ebsd, sizeof ebsd);
-  /* platform: macFUSE matches a mount to its disk by fsname, as DiskArbitration needs for eject (linuxfs's form);
+  /* platform: fsname is the mount's source, and DiskArbitration ties a mount to its disk by it, again after every
+   *           unmount anywhere (VM run 2026-11-28): "vintagefs_hfs@diskN" (linuxfs's form) lost the tie, so eject said
+   *           "unmounted", left the volume mounted and the disk busy; /dev/diskN keeps it.
    *           noappledouble keeps ._ files off the volume, since Finder info and resource forks are served natively;
-   *           nonorm_insensitive leaves names as hfsfs maps them (macFUSE 5.5.0-mavericks.5 and later) */
-  snprintf(opts, sizeof opts, "local,noappledouble,nonorm_insensitive,volname=%s,fsname=vintagefs_hfs@%s%s%s", evn, ebsd,
-           readonly ? ",rdonly" : "", m->allow_other ? ",allow_other" : "");
+   *           nonorm_insensitive leaves names as hfsfs maps them (macFUSE 5.5.0-mavericks.5 and later);
+   *           a mount for everyone defers permissions to hfsfs, which gives each file to whoever asks: macFUSE would
+   *           otherwise check them against the owner it cached for whoever asked first (root, at mount) */
+  snprintf(opts, sizeof opts, "local,noappledouble,nonorm_insensitive,volname=%s,fsname=/dev/%s%s%s", evn, ebsd,
+           readonly ? ",rdonly" : "", m->allow_other ? ",allow_other,defer_permissions" : "");
   char *argv[] = { "mount_vintagefs_hfs", "-f", "-o", opts, (char *)m->mountpoint, NULL };
   /* platform: fuse_main is an inline wrapper around this, filling in the version the headers were built for */
   struct libfuse_version version = { .major = FUSE_MAJOR_VERSION, .minor = FUSE_MINOR_VERSION, .hotfix = FUSE_HOTFIX_VERSION,

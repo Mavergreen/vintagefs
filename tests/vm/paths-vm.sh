@@ -31,8 +31,9 @@ img() { hdiutil attach -nobrowse "$@" 2>&1; }
 mnt() { printf '%s\n' "$1" | awk -F'\t' '/^\/dev\/disk/ && $NF ~ /\// { m = $NF; sub(/^ +/, "", m); print m; exit }'; }
 dsk() { printf '%s\n' "$1" | awk '/^\/dev\/disk/ { print $1; exit }'; }
 how() { mount | awk -v m="$1" 'index($0, " on " m " (") { print; exit }'; }
-ours_rw() { case "$(how "$1")" in vintagefs_hfs@*read-only*) return 1 ;; vintagefs_hfs@*) return 0 ;; esac; return 1; }
-ours_ro() { case "$(how "$1")" in vintagefs_hfs@*read-only*) return 0 ;; esac; return 1; }
+# platform: a vintagefs volume's source is its disk (/dev/diskN), as DiskArbitration ties mounts to disks; macfuse is its type
+ours_rw() { case "$(how "$1")" in /dev/disk*"(macfuse,"*read-only*) return 1 ;; /dev/disk*"(macfuse,"*) return 0 ;; esac; return 1; }
+ours_ro() { case "$(how "$1")" in /dev/disk*"(macfuse,"*read-only*) return 0 ;; esac; return 1; }
 apples() { case "$(how "$1")" in *"(hfs,"*) return 0 ;; esac; return 1; }
 # platform: classic HFS's drAtrb is at MDB byte 10 (the MDB at 1024; a DiskCopy 4.2 image adds its 84-byte header);
 #           "unmounted cleanly", bit 8, is that byte's bit 0
@@ -99,6 +100,12 @@ hfs_bundle() {
   else no "two at once: [$oa] [$ob]"; fi
   eject "$(dsk "$oa")"; eject "$(dsk "$ob")"
   fsck_n -imagekey diskimage-class=CRawDiskImage "$O/two-a.hfs" && fsck_n "$O/two-b.image" && ok "both check clean" || no "two at once: fsck -n finds problems"
+  # spec: VM run 2026-11-28 -- any unmount makes DiskArbitration re-read which mount is which disk's, by the mount's
+  #       source: a volume it lost track of says "unmounted" on eject, stays mounted, and its disk stays busy
+  cp raw800k.hfs "$O/tie.hfs"; ot=$(raw "$O/tie.hfs"); dt=$(dsk "$ot"); mt=$(mnt "$ot")
+  hdiutil create -quiet -size 2m -fs HFS+ -volname OTHER "$O/other.dmg"; oo=$(img "$O/other.dmg"); hdiutil detach -quiet "$(dsk "$oo")"
+  if [ -n "$mt" ] && hdiutil detach -quiet "$dt" && [ -z "$(how "$mt")" ]; then ok "a classic volume still ejects after another disk is ejected"
+  else no "eject after another disk's eject: [$mt] $(how "$mt")"; umount "$mt" 2>/dev/null; hdiutil detach -quiet -force "$dt"; fi
   cp raw800k.hfs "$O/dirty.hfs"; o=$(raw "$O/dirty.hfs"); m=$(mnt "$o"); d=$(dsk "$o")
   echo dirty > "$m/x" 2>/dev/null
   pid=$(ps -axo pid=,command= | awk -v d="$d" '/mount_vintagefs_hfs/ && index($0, d " ") { print $1; exit }')
