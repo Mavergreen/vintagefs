@@ -27,9 +27,12 @@ shipped, and CI does not use it. It goes away when clang22 carries compiler-rt's
 - hfsutils: components/hfsutils/version
 - macfuse: components/macfuse/version
 
+## Versioning
+
+- self-upstream-date
+
 ## Conformance deviations
 
-- scheme: vintagefs is its own upstream (no upstream release to repackage), so it versions itself by date as YYYYMMDD.N with no -mavericks.N axis
 - install-path:Library/Plug-ins/DiskImages/VintageImages.plugin*: DiskImages.framework loads CFPlugIns only from Library/Plug-ins/DiskImages; the manifest's outside lists the bundle, so uninstall removes it
 - install-path:System/Library/Filesystems/vintagefs_hfs.fs/*: DiskArbitration on 10.9 reads filesystem bundles only from /System/Library/Filesystems (linuxfs's spike found no other directory works), and runs their probe, mount and fsck programs as root; the manifest's outside lists the bundle, so uninstall removes it; exit: none, the OS's own place for filesystem bundles
 - unpinned:tests/vm/paths.sh: the coexistence case checks vintagefs beside the dmg-codecs people have installed, which is its newest release; nothing ships from it. Reconsider if vintagefs ever depends on dmg-codecs
