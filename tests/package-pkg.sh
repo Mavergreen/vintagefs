@@ -59,7 +59,7 @@ sc="$t/x/$SHORT-component.pkg/Scripts"
 grep -q "macfuse" "$sc/preinstall" || fail "the preinstall must require Mavergreen macFUSE"
 grep -q "$(cat "$R/components/macfuse/version")" "$sc/preinstall" || fail "the preinstall must require the pinned macFUSE or later"
 grep -q "_vintagefs" "$sc/postinstall" || fail "the postinstall must create _vintagefs"
-grep -q "killall diskarbitrationd" "$sc/postinstall" || fail "the postinstall must restart DiskArbitration"
+! grep -q "killall diskarbitrationd" "$sc/postinstall" || fail "the postinstall must not restart DiskArbitration"
 
 app="$t/root/Library/Application Support/Mavergreen/vintagefs-updater.app"
 [ -d "$app" ] || fail "the pkg must install vintagefs-updater.app"

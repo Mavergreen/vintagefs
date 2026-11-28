@@ -12,8 +12,7 @@ if [ -n "$mounted" ]; then
   printf '%s\n' "$mounted" | sed 's/^/  /' >&2
   exit 1
 fi
-# platform: DiskArbitration is not restarted: there is no post-uninstall hook, and a restart now would still find the
-#           bundle; its missing probe reads as "not recognised" until the next reboot
+# platform: DiskArbitration is not restarted: 10.9.5's re-reads its bundles while it runs (VM run 2026-11-28)
 if pgrep -u _vintagefs > /dev/null 2>&1; then
   echo "vintagefs: keeping the _vintagefs account: a process still runs as _vintagefs" >&2
 else

@@ -32,7 +32,5 @@ if [ "${3:-/}" = / ]; then
     touch /private/var/db/vintagefs/.created-group
   fi
 fi
-# vintagefs: DiskArbitration reads the bundles when it starts, so restart it last; launchd brings it back.
-if [ "${3:-/}" = / ]; then
-  killall diskarbitrationd 2>/dev/null || :
-fi
+# vintagefs: DiskArbitration is not restarted: 10.9.5's probes a bundle added while it runs, and ignores SIGTERM anyway
+#            (VM run 2026-11-28)

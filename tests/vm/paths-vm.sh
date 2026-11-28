@@ -159,8 +159,7 @@ hfs_bundle() {
 after_uninstall() {
   uninstall
   [ ! -e /System/Library/Filesystems/vintagefs_hfs.fs/Contents/Info.plist ] && ok "uninstall removes the bundle" || no "uninstall left the bundle"
-  # platform: the bundle's probe is gone but DiskArbitration keeps its list until it restarts; the pre-uninstall says so
-  sudo -n killall diskarbitrationd 2>/dev/null; sleep 5
+  # platform: 10.9.5's DiskArbitration re-reads its bundles while it runs (and ignores SIGTERM): no restart (VM run 2026-11-28)
   o=$(raw "$O/c-raw.hfs"); m=$(mnt "$o")
   [ -n "$m" ] && apples "$m" && ok "after uninstall, classic HFS mounts read-only through Apple's hfs.fs again" || no "after uninstall: $o / $(how "$m")"
   eject "$(dsk "$o")"
