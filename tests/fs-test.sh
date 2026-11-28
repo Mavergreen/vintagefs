@@ -83,6 +83,14 @@ before=$(dd if="$D/bad.hfs" bs=512 count=4 2>/dev/null | cksum)
 ok $? "fsck -y repairs nothing yet: exit 8, the volume unchanged (rc $rc)"
 "$D/fsck_vintagefs_hfs" -n "/dev/r$Z" >/dev/null; rc=$?
 [ $rc = 8 ]; ok $? "fsck -n on a disk of zeros exits 8 (rc $rc)"
+me=$(id -un)
+out=$(VF_FS_TEST_ROOT=1 VF_FS_TEST_USER="$me" "$D/fsck_vintagefs_hfs" -n "/dev/r$C"); rc=$?
+[ $rc = 0 ] && [ "$(printf '%s\n' "$out" | head -n 1)" = "drop to $me uid $(id -u) gid $(id -g)" ]
+ok $? "fsck -n as root: becomes the role user before it reads past the MDB (rc $rc, '$out')"
+VF_FS_TEST_ROOT=1 VF_FS_TEST_USER=_vintagefs_nobody_here "$D/fsck_vintagefs_hfs" -y "/dev/r$C" >/dev/null 2>&1; rc=$?
+[ $rc = 8 ]; ok $? "fsck -y as root without the role user: checks nothing, exits 8 (rc $rc)"
+out=$(VF_FS_TEST_ROOT=1 VF_FS_TEST_USER=_vintagefs_nobody_here "$D/fsck_vintagefs_hfs" -q "/dev/r$C"); rc=$?
+[ $rc = 0 ] && [ -z "$out" ]; ok $? "fsck -q as root reads only the MDB, with no drop (rc $rc)"
 "$D/fsck_vintagefs_hfs" -x "/dev/r$C" >/dev/null 2>&1; rc=$?
 [ $rc = 8 ]; ok $? "fsck with an unknown option exits 8 (rc $rc)"
 
@@ -95,7 +103,6 @@ out=$("$D/mount_vintagefs_hfs" -o nodev,rdonly "/dev/$C" "$M"); rc=$?
 ok $? "-o rdonly, in a list, mounts read-only (rc $rc, '$out')"
 out=$("$D/mount_vintagefs_hfs" -o ro "/dev/$C" "$M"); rc=$?
 case $out in *" ro=1 "*) r=0 ;; *) r=1 ;; esac; [ $rc = 0 ]; ok $((r + $?)) "-o ro mounts read-only too"
-me=$(id -un)
 out=$(VF_FS_TEST_ROOT=1 VF_FS_TEST_USER="$me" "$D/mount_vintagefs_hfs" -o nodev "/dev/$C" "$M"); rc=$?
 want="fuse device=/dev/fd/3 mnt=$M bsd=$C ro=0 allow_other=1 fd3=device
 drop to $me uid $(id -u) gid $(id -g)

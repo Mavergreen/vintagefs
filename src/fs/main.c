@@ -85,6 +85,15 @@ static int util(int argc, char **argv) {
   return FSUR_IO_SUCCESS;
 }
 
+/* run by root: DiskArbitration runs every role as root when nobody is logged in, and the checker always */
+static int as_root(void) {
+#ifdef VF_FS_TEST_DROP
+  return getenv("VF_FS_TEST_ROOT") != NULL;
+#else
+  return getuid() == 0;
+#endif
+}
+
 static int fsck(int argc, char **argv) {
   int mode = 0, i;
   for (i = 1; i < argc - 1 && argv[i][0] == '-'; i++)
@@ -105,7 +114,23 @@ static int fsck(int argc, char **argv) {
     syslog(LOG_NOTICE, "fsck -q %s: %s", dev, clean ? "clean" : "not unmounted cleanly");
     return clean ? 0 : FSCK_DIRTY;
   }
-  int problems = 0, r = vf_check(dev, &problems);
+  /* spec: 2026-11-27-vintagefs-design.md -- root reads nothing past the MDB: the device is opened as root, and the
+   *       volume parsed as the role user */
+  int dfd = open(dev, O_RDONLY);
+  if (dfd < 0) { printf("%s: cannot check: %s\n", dev, strerror(errno)); return FSCK_PROBLEMS; }
+  if (as_root()) {
+    const char *user; uid_t uid; gid_t gid;
+    if (vf_role_user(&user, &uid, &gid) != 0 || vf_drop_to(user, uid, gid) != 0) {
+      printf("%s: cannot check: no user %s to check as; reinstall vintagefs\n", dev, VF_ROLE_USER);
+      syslog(LOG_ERR, "fsck -%c %s: could not become %s: refused", mode, dev, VF_ROLE_USER);
+      return FSCK_PROBLEMS;
+    }
+    fflush(stdout);
+  }
+  char fdpath[32];
+  snprintf(fdpath, sizeof fdpath, "/dev/fd/%d", dfd);
+  int problems = 0, r = vf_check(fdpath, &problems);
+  close(dfd);
   if (r < 0) {
     printf("%s: cannot check: %s\n", dev, strerror(-r));
     syslog(LOG_NOTICE, "fsck -%c %s: %s", mode, dev, strerror(-r));
@@ -170,11 +195,9 @@ static int mount_role(int argc, char **argv, int by_hand) {
     close(fd);
   }
   struct vf_mount m = { "/dev/fd/3", mnt, bsd, ro, 0, NULL };
+  int root = as_root();
 #ifdef VF_FS_TEST_DROP
-  int root = getenv("VF_FS_TEST_ROOT") != NULL;
   by_hand = 1;
-#else
-  int root = getuid() == 0;
 #endif
   if (root) {
     if (vf_role_user(&g_user, &g_uid, &g_gid) != 0) {

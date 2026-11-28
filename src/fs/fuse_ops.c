@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <fuse.h>
 #include "hfs/hfsfs.h"
+#include "hfs/probe.h"
 #include "trust.h"
 #include "fuse_ops.h"
 
@@ -27,6 +28,8 @@ static struct fuse_context *(*p_context)(void);
 static hfsfs *g_fs;
 static int g_served;
 static int (*g_drop)(void);
+static const char *g_device;  /* set when root mounts: the volume is opened after the drop */
+static int g_readonly;
 
 static void to_attr(const struct stat *st, struct fuse_darwin_attr *a) {
   memset(a, 0, sizeof *a);
@@ -140,12 +143,21 @@ static void *op_init(struct fuse_conn_info *conn, struct fuse_config *cfg) {
   g_served = 1;
   /* spec: 2026-11-27-vintagefs-hfs plan Task 5 -- root mounts, then serves as _vintagefs: the device and the volume are
    *       open already, and no request has been answered yet */
-  if (g_drop && g_drop() != 0) p_exit(p_context()->fuse);
+  if (g_drop && g_drop() != 0) { p_exit(p_context()->fuse); return NULL; }
+  /* spec: 2026-11-27-vintagefs-design.md -- root reads nothing past the MDB: libhfs parses the volume only now */
+  if (g_device) {
+    int r = hfsfs_open(g_device, g_readonly, &g_fs);
+    if (r < 0) {
+      syslog(LOG_ERR, "%s: %s; unmounting", g_device, strerror(-r));
+      p_exit(p_context()->fuse);
+    }
+  }
   return NULL;
 }
 
 static void op_destroy(void *data) {
   (void)data;
+  if (!g_fs) return;
   hfsfs_close(g_fs);  /* sets the clean bit last */
   syslog(LOG_NOTICE, "unmounted: volume closed");
   g_fs = NULL;
@@ -205,19 +217,30 @@ int vf_fuse_main(const struct vf_mount *m) {
   int readonly = m->readonly;
   g_drop = m->drop;
   if (load_libfuse() != 0) return 1;
-  int r = hfsfs_open(device, readonly, &g_fs);
-  if (r == -EROFS && !readonly) {
-    /* not unmounted cleanly: read-only until it is repaired, as 10.9 does for HFS+ (spec: 2026-11-27-vintagefs-design.md goal 2) */
-    readonly = 1;
-    r = hfsfs_open(device, 1, &g_fs);
+  char vn[160], evn[330], ebsd[80], opts[600];
+  int r;
+  if (m->drop) {
+    /* root: only the MDB now (the name, and whether it was unmounted cleanly); the rest after the drop, in op_init */
+    int fd = open(device, O_RDONLY), clean = 0;
+    r = fd < 0 ? -errno : vf_hfs_clean(fd, &clean);
+    if (r == 0 && vf_probe(fd, 1, vn, sizeof vn) != 1) snprintf(vn, sizeof vn, "untitled");
+    if (fd >= 0) close(fd);
+    if (r == 0 && !clean) readonly = 1;  /* as below */
+    g_device = device; g_readonly = readonly;
+  } else {
+    r = hfsfs_open(device, readonly, &g_fs);
+    if (r == -EROFS && !readonly) {
+      /* not unmounted cleanly: read-only until it is repaired, as 10.9 does for HFS+ (spec: 2026-11-27-vintagefs-design.md goal 2) */
+      readonly = 1;
+      r = hfsfs_open(device, 1, &g_fs);
+    }
+    if (r == 0 && hfsfs_volname(g_fs, vn, sizeof vn) < 0) snprintf(vn, sizeof vn, "untitled");
   }
   if (r < 0) {
     fprintf(stderr, "vintagefs: %s: %s\n", device, strerror(-r));
     syslog(LOG_ERR, "%s (%s): %s", m->bsdname, device, strerror(-r));
     return 1;
   }
-  char vn[160], evn[330], ebsd[80], opts[600];
-  if (hfsfs_volname(g_fs, vn, sizeof vn) < 0) snprintf(vn, sizeof vn, "untitled");
   opt_escape(vn, evn, sizeof evn); opt_escape(m->bsdname, ebsd, sizeof ebsd);
   /* platform: macFUSE matches a mount to its disk by fsname, as DiskArbitration needs for eject (linuxfs's form);
    *           noappledouble keeps ._ files off the volume, since Finder info and resource forks are served natively;

@@ -1,0 +1,57 @@
+libhfs, hfsck: refuse an MDB whose extents or allocation block size cannot be used
+
+f_doblock searched the extents B-tree for any block past a file's first three extents, the extents
+file's own included, and reading the extents B-tree needs those very blocks: a volume whose MDB
+gives the extents file too few blocks (a disk of zeros, a crafted image) recursed until the stack
+ran out. HFS keeps all of the extents file's extents in the MDB, so past them is an error.
+
+An allocation block size of 0 passed both libhfs's mount and hfsck's MDB check (0 is a multiple of
+512), and every block lookup then divided by it: SIGFPE on x86_64.
+
+diff --git a/libhfs/file.c b/libhfs/file.c
+index aa652f0..0ba8076 100644
+--- a/libhfs/file.c
++++ b/libhfs/file.c
+@@ -185,6 +185,11 @@ int f_doblock(hfsfile *file, unsigned long num, block *bp,
+ 	  abnum -= n;
+ 	}
+ 
++      /* the extents file's own extents are all in the MDB: searching the
++	 extents file for more of itself would never end */
++      if (file == &file->vol->ext.f)
++	ERROR(EIO, "extents file is longer than its MDB extents");
++
+       if (v_extsearch(file, fabn, &file->ext, 0) <= 0)
+ 	goto fail;
+ 
+diff --git a/libhfs/volume.c b/libhfs/volume.c
+index 37c41d7..565f9ed 100644
+--- a/libhfs/volume.c
++++ b/libhfs/volume.c
+@@ -295,7 +295,7 @@ int v_readmdb(hfsvol *vol)
+ 	ERROR(EINVAL, "not a Macintosh HFS volume");
+     }
+ 
+-  if (vol->mdb.drAlBlkSiz % HFS_BLOCKSZ != 0)
++  if (vol->mdb.drAlBlkSiz == 0 || vol->mdb.drAlBlkSiz % HFS_BLOCKSZ != 0)
+     ERROR(EINVAL, "bad volume allocation block size");
+ 
+   vol->lpa = vol->mdb.drAlBlkSiz >> HFS_BLOCKSZ_BITS;
+diff --git a/hfsck/ck_mdb.c b/hfsck/ck_mdb.c
+index 3c7bacd..e9816ee 100644
+--- a/hfsck/ck_mdb.c
++++ b/hfsck/ck_mdb.c
+@@ -196,6 +196,13 @@ int ck_mdb(hfsvol *vol)
+ 
+   /* initialize other important fields */
+ 
++  if (mdb->drAlBlkSiz == 0 || mdb->drAlBlkSiz % HFS_BLOCKSZ != 0)
++    {
++      printf("Volume allocation block size is unusable (%lu): cannot check further\n",
++	     mdb->drAlBlkSiz);
++      return -1;
++    }
++
+   vol->lpa = vol->mdb.drAlBlkSiz >> HFS_BLOCKSZ_BITS;
+ 
+   /* extents pseudo-file structs */

@@ -112,6 +112,12 @@ static void checker(void) {
   CHECK(m[0] == 0 && m[1] == 0);                  /* reporting only: nothing repaired */
   unlink(img);
   CHECK(vf_check("/nonexistent/vf-image", &problems) < 0);
+  /* a disk of zeros, by path and by descriptor (how the checker gets it): a problem, never a crash */
+  char z[1024], fdp[32]; blank(z, sizeof z, 1024 * 1024, 0, NULL, 0);
+  problems = 0; int r = vf_check(z, &problems); CHECK(r < 0 || problems >= 1);
+  int zfd = open(z, O_RDONLY); snprintf(fdp, sizeof fdp, "/dev/fd/%d", zfd);
+  problems = 0; r = vf_check(fdp, &problems); CHECK(r < 0 || problems >= 1);
+  close(zfd); unlink(z);
 }
 
 int main(void) {

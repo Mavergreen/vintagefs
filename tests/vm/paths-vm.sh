@@ -71,6 +71,20 @@ hfs_bundle() {
     if [ "$1" = raw ]; then fsck_n -imagekey diskimage-class=CRawDiskImage "$2"; else fsck_n "$2"; fi &&
       ok "$n: checks clean" || no "$n: fsck -n finds problems"
   done
+  # spec: 2026-11-27-vintagefs-design.md -- with nobody logged in DiskArbitration mounts as root, and the server serves
+  #       (and parses the volume) as _vintagefs
+  cp raw800k.hfs "$O/root.hfs"; mkdir -p "$O/rootmnt"
+  d=$(hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$O/root.hfs" | awk '/^\/dev\/disk/ { print $1; exit }')
+  if sudo -n "$FSB/mount_vintagefs_hfs" "$d" "$O/rootmnt"; then
+    su=$(ps -axo uid=,command= | awk -v d="$d" '/mount_vintagefs_hfs/ && index($0, d " ") { print $1; exit }')
+    [ -n "$su" ] && [ "$su" = "$(id -u _vintagefs)" ] && ok "a mount by root serves as _vintagefs" || no "a mount by root serves as uid '$su'"
+    grep -qx "classic hfs check" "$O/rootmnt/hello.txt" && echo root > "$O/rootmnt/byroot" &&
+      [ "$(cat "$O/rootmnt/byroot")" = root ] && ok "a mount by root reads and writes" || no "a mount by root: read or write failed"
+    sudo -n umount "$O/rootmnt"
+  else no "root could not mount $d"; fi
+  eject "$d"
+  [ "$(cbit "$O/root.hfs" 0)" = 1 ] && fsck_n -imagekey diskimage-class=CRawDiskImage "$O/root.hfs" &&
+    ok "a mount by root ejects clean" || no "a mount by root left the volume dirty or unsound"
   o=$(img ROCo.img); m=$(mnt "$o")
   [ -n "$m" ] && apples "$m" && ok "ROCo mounts read-only through Apple's hfs.fs" || no "ROCo: $o / $(how "$m")"
   eject "$(dsk "$o")"
