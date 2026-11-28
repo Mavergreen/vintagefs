@@ -401,6 +401,30 @@ static void same_file_twice(void) {
 }
 
 /* modification times: set, left alone, or now, in both encodings FUSE may use (macOS's -1/-2 and Linux's) */
+/* spec: VM run 2026-11-28 -- a mount by root opens the device, drops to _vintagefs, then opens "/dev/fd/N", which macOS
+ *       checks against the device's own permissions: the descriptor is duplicated, never reopened by path */
+static void a_descriptor_after_access_is_gone(void) {
+  char img[1024], fdp[32]; hfsfs *fs = NULL; uint64_t fh;
+  if (hfsimg_make(img, sizeof img, 800 * 1024, "Classic")) { CHECK(0); return; }
+  int fd = open(img, O_RDWR); CHECK(fd >= 0);
+  CHECK_EQ(chmod(img, 0), 0);
+  snprintf(fdp, sizeof fdp, "/dev/fd/%d", fd);
+  if (geteuid() != 0) CHECK(open(fdp, O_RDWR) < 0);          /* what the drop meets: the path is refused */
+  CHECK_EQ(hfsfs_open(fdp, 0, &fs), 0);
+  if (fs) {
+    CHECK_EQ(hfsfs_create(fs, "/After the drop", &fh), 0);
+    CHECK_EQ(hfsfs_write(fs, fh, "x", 1, 0), 1);
+    CHECK_EQ(hfsfs_release(fs, fh), 0);
+    CHECK_EQ(hfsfs_sync(fs), 0);
+    hfsfs_close(fs);
+  }
+  close(fd);
+  CHECK_EQ(chmod(img, 0600), 0);
+  CHECK_EQ(clean_bit(img), 1);
+  CHECK_EQ(hfsimg_check(img), 0);
+  unlink(img);
+}
+
 static void times(void) {
   char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
   uint64_t fh; struct stat st;
@@ -427,5 +451,6 @@ static void times(void) {
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
   resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk(); rename_on_a_full_catalog(); names_at_the_limit(); same_file_twice();
+  a_descriptor_after_access_is_gone();
   return CHECK_DONE();
 }

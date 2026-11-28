@@ -10,6 +10,7 @@
 #include <syslog.h>
 #include <unistd.h>
 #include "hfsfs.h"
+#include "devopen.h"
 #include "finfo.h"
 #include "names.h"
 
@@ -92,7 +93,7 @@ int vf_hfs_clean(int fd, int *clean) {
 int hfsfs_open(const char *device, int readonly, hfsfs **out) {
   *out = NULL;
   if (!readonly) {
-    int fd = open(device, O_RDONLY), clean = 0;
+    int fd = vf_open_device(device, O_RDONLY), clean = 0;
     if (fd < 0) return -errno;
     int r = vf_hfs_clean(fd, &clean);
     close(fd);
@@ -112,7 +113,7 @@ int hfsfs_open(const char *device, int readonly, hfsfs **out) {
   if (r < 0) { free(fs); return r; }
   fs->readonly = readonly;
   /* platform: libhfs keeps its descriptor to itself; any descriptor on the same device fsyncs it */
-  fs->syncfd = readonly ? -1 : open(device, O_RDONLY);
+  fs->syncfd = readonly ? -1 : vf_open_device(device, O_RDONLY);
   *out = fs;
   return 0;
 }

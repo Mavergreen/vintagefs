@@ -1,13 +1,31 @@
 /* platform: host-agnostic -- the DiskArbitration bundle's decisions: which volumes it claims, the identity it gives
  *           them (-k), and what its checker finds */
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "check.h"
 #include "hfsimg.h"
 #include "hfs/check.h"
 #include "hfs/probe.h"
+
+/* spec: VM run 2026-11-28 -- on 10.9, a process dropped to _vintagefs cannot open "/dev/fd/N" for a device it has no
+ *       permission on, read-only or not; while DROPPED, open() refuses such paths as 10.9 does
+ * platform: the checker (libhfs, hfsck) is linked into this program, so its open() binds to this one first */
+static int dropped;
+int open(const char *path, int flags, ...) {
+  static int (*real)(const char *, int, ...);
+  if (!real) real = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
+  if (dropped && strncmp(path, "/dev/fd/", 8) == 0) { errno = EACCES; return -1; }
+  int mode = 0;
+  if (flags & O_CREAT) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); }
+  return real(path, flags, mode);
+}
 
 /* platform: classic HFS's MDB is at byte 1024; drCrDate at offset 2, drVN (a Pascal string) at 36, drEmbedSigWord at 124 */
 #define MDB 1024
@@ -118,6 +136,15 @@ static void checker(void) {
   int zfd = open(z, O_RDONLY); snprintf(fdp, sizeof fdp, "/dev/fd/%d", zfd);
   problems = 0; r = vf_check(fdp, &problems); CHECK(r < 0 || problems >= 1);
   close(zfd); unlink(z);
+  /* spec: VM run 2026-11-28 -- fsck as root drops to _vintagefs before it checks "/dev/fd/N", whose path macOS checks
+   *       against the device's own permissions: the checker duplicates the descriptor */
+  if (hfsimg_make(img, sizeof img, 800 * 1024, "Classic")) { CHECK(0); return; }
+  int cfd = open(img, O_RDONLY); CHECK(cfd >= 0);
+  snprintf(fdp, sizeof fdp, "/dev/fd/%d", cfd);
+  dropped = 1;
+  problems = -1; CHECK_EQ(vf_check(fdp, &problems), 0); CHECK_EQ(problems, 0);
+  dropped = 0;
+  close(cfd); unlink(img);
 }
 
 int main(void) {

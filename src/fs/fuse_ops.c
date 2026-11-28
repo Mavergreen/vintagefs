@@ -13,6 +13,7 @@
 #include <fuse.h>
 #include "hfs/hfsfs.h"
 #include "hfs/probe.h"
+#include "hfs/devopen.h"
 #include "trust.h"
 #include "fuse_ops.h"
 
@@ -225,7 +226,7 @@ int vf_fuse_main(const struct vf_mount *m) {
   int r;
   if (m->drop) {
     /* root: only the MDB now (the name, and whether it was unmounted cleanly); the rest after the drop, in op_init */
-    int fd = open(device, O_RDONLY), clean = 0;
+    int fd = vf_open_device(device, O_RDONLY), clean = 0;
     r = fd < 0 ? -errno : vf_hfs_clean(fd, &clean);
     if (r == 0 && vf_probe(fd, 1, vn, sizeof vn) != 1) snprintf(vn, sizeof vn, "untitled");
     if (fd >= 0) close(fd);

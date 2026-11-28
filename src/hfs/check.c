@@ -10,6 +10,7 @@
 #define VF_HFSAPI_H
 #include "../hfsck/hfsck.h"
 #include "check.h"
+#include "devopen.h"
 #include "verify.h"
 
 /* hfsck's option word: no HFSCK_REPAIR, so every check only reports */
@@ -46,7 +47,7 @@ int vf_check(const char *device, int *problems) {
   *problems = found + (fatal ? 1 : 0);
   /* hfsck checks the MDB; its volume and B*-tree checks are stubs in 3.2.6, so the structure is checked here */
   if (fatal) return 0;
-  int fd = open(device, O_RDONLY);
+  int fd = vf_open_device(device, O_RDONLY);
   if (fd < 0) return -errno;
   int n = vf_verify(fd, say, NULL);
   close(fd);

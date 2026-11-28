@@ -1,0 +1,53 @@
+libhfs: open a "/dev/fd/N" path as the descriptor it names
+
+On macOS, opening /dev/fd/N is checked against the underlying device's permissions, so a process that
+opens a device as root and then drops to an unprivileged user (vintagefs's mount and fsck by root) is
+refused (EACCES; seen on 10.9, 2026-11-28). os_open now duplicates the descriptor; a read-write open of
+a read-only descriptor is still refused.
+
+diff --git a/libhfs/os/unix.c b/libhfs/os/unix.c
+index 736243d..5fe9e0b 100644
+--- a/libhfs/os/unix.c
++++ b/libhfs/os/unix.c
+@@ -42,6 +42,8 @@ int fstat(int, struct stat *);
+ # endif
+ 
+ # include <errno.h>
++# include <stdlib.h>
++# include <string.h>
+ # include <sys/stat.h>
+ 
+ # include "libhfs.h"
+@@ -53,7 +55,7 @@ int fstat(int, struct stat *);
+  */
+ int os_open(void **priv, const char *path, int mode)
+ {
+-  int fd;
++  int fd = -1;
+   struct flock lock;
+ 
+   switch (mode)
+@@ -68,7 +70,22 @@ int os_open(void **priv, const char *path, int mode)
+       break;
+     }
+ 
+-  fd = open(path, mode);
++  /* vintagefs: "/dev/fd/N" is a descriptor already open, duplicated here: a process that dropped its privileges after
++   * opening a device may not open its /dev/fd path again, which macOS checks against the device's permissions */
++  if (strncmp(path, "/dev/fd/", 8) == 0 && path[8] >= '0' && path[8] <= '9')
++    {
++      char *end;
++      long n = strtol(path + 8, &end, 10);
++      int fl;
++
++      if (*end != '\0' || n < 0 || n > 65535 || (fl = fcntl((int) n, F_GETFL)) == -1)
++	ERROR(EBADF, "error opening medium");
++      if (mode == O_RDWR && (fl & O_ACCMODE) != O_RDWR)
++	ERROR(EACCES, "error opening medium");
++      fd = dup((int) n);
++    }
++  else
++    fd = open(path, mode);
+   if (fd == -1)
+     ERROR(errno, "error opening medium");
+ 
