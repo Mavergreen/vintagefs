@@ -31,7 +31,13 @@ case "${1:-}" in
   flags)
     S="$MAVERICKS_BUILD_ROOT/vintagefs-src"
     v="$(cat "$C"/* "$R"/patches/hfsutils/*.patch 2>/dev/null | cksum | cut -d' ' -f1)"
-    [ "$(cat "$S/.hfsutils-pins" 2>/dev/null || :)" = "$v" ] || { fetch "$S"; echo "$v" > "$S/.hfsutils-pins"; }
+    # platform: set -e does not reach a command inside an || list, so a fetch that fails must stop this by hand, or the
+    #           half-patched tree would be stamped as current
+    if [ "$(cat "$S/.hfsutils-pins" 2>/dev/null || :)" != "$v" ]; then
+      rm -f "$S/.hfsutils-pins"
+      fetch "$S"
+      echo "$v" > "$S/.hfsutils-pins"
+    fi
     H="$S/hfsutils"; L="$H/libhfs"
     srcs="$L/os/unix.c"
     for f in block btree data file hfs low medium node record version volume; do srcs="$srcs $L/$f.c"; done
