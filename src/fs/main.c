@@ -2,6 +2,7 @@
  *           three names, which picks its role from argv[0]. DiskArbitration runs it with a bare environment.
  *
  * vintagefs_hfs.util -p BSD removable|fixed readonly|writable   claimed: the volume name on stdout, exit 255; else 254
+ *                                                               (the media decides writability, not the last argument)
  * vintagefs_hfs.util -k BSD                                     its UUID on stdout (no newline), exit 253; else 254
  * fsck_vintagefs_hfs -q|-n|-y [-f] [-p] [-d] DEV                -q: 0 clean, 3 not unmounted cleanly; -n, -y: hfsck's
  *                                                               checks, 0 sound, 8 problems (-y repairs nothing yet)
@@ -22,6 +23,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/disk.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
 #include <syslog.h>
@@ -57,6 +60,13 @@ static int valid_bsd(const char *s) {
   return *q == '\0' && q - s <= 32;
 }
 
+/* platform: 10.9's DiskArbitration probes with "removable readonly" whatever the media (seen on the VM, 2026-11-28), so
+ *           the probe asks the media itself; a device it cannot ask counts as read-only, for 10.9's own driver */
+static int media_writable(int fd) {
+  uint32_t w = 0;
+  return ioctl(fd, DKIOCISWRITABLE, &w) == 0 && w != 0;
+}
+
 static int util(int argc, char **argv) {
   char path[64], name[256], uuid[37];
   int probe = argc == 5 && strcmp(argv[1], "-p") == 0, ident = argc == 3 && strcmp(argv[1], "-k") == 0;
@@ -70,7 +80,7 @@ static int util(int argc, char **argv) {
   int fd = open(path, O_RDONLY);
   if (fd < 0) { syslog(LOG_NOTICE, "%s: cannot open: %s", argv[2], strerror(errno)); return FSUR_UNRECOGNIZED; }
   if (probe) {
-    int r = vf_probe(fd, strcmp(argv[4], "writable") == 0, name, sizeof name);
+    int r = vf_probe(fd, media_writable(fd), name, sizeof name);
     close(fd);
     if (r != 1) return FSUR_UNRECOGNIZED;
     printf("%s\n", name);

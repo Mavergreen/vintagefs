@@ -41,16 +41,22 @@ dd if=/dev/zero of="$D/zero.img" bs=1024 count=1024 2>/dev/null
 att() { hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage "$D/$1" | awk 'NR == 1 { print $1 }'; }
 devs=
 trap 'for d in $devs; do hdiutil detach -quiet -force "$d" 2>/dev/null; done' EXIT
-c=$(att clean.hfs); y=$(att dirty.hfs); b=$(att bad.hfs); z=$(att zero.img); devs="$c $y $b $z"
-echo "# attached $c $y $b $z"
-C=${c#/dev/}; Y=${y#/dev/}; B=${b#/dev/}; Z=${z#/dev/}
+cp "$D/clean.hfs" "$D/locked.hfs"
+c=$(att clean.hfs); y=$(att dirty.hfs); b=$(att bad.hfs); z=$(att zero.img)
+l=$(hdiutil attach -nomount -readonly -imagekey diskimage-class=CRawDiskImage "$D/locked.hfs" | awk 'NR == 1 { print $1 }')
+devs="$c $y $b $z $l"
+echo "# attached $c $y $b $z $l"
+C=${c#/dev/}; Y=${y#/dev/}; B=${b#/dev/}; Z=${z#/dev/}; L=${l#/dev/}
 
 out=$("$D/vintagefs_hfs.util" -p "$C" removable writable); rc=$?
 [ $rc = 255 ] && [ "$out" = CLASSIC ]; ok $? "-p on writable classic HFS prints the name and exits 255 (rc $rc, '$out')"
 out=$("$D/vintagefs_hfs.util" -p "$C" fixed writable); rc=$?
 [ $rc = 255 ]; ok $? "-p claims it on fixed media too (rc $rc)"
+# platform: 10.9's DiskArbitration probes with "removable readonly" whatever the media (seen on the VM): the media decides
 out=$("$D/vintagefs_hfs.util" -p "$C" removable readonly); rc=$?
-[ $rc = 254 ] && [ -z "$out" ]; ok $? "-p declines read-only media, for 10.9's own driver (rc $rc)"
+[ $rc = 255 ] && [ "$out" = CLASSIC ]; ok $? "-p claims writable media though DiskArbitration says readonly (rc $rc, '$out')"
+out=$("$D/vintagefs_hfs.util" -p "$L" removable writable); rc=$?
+[ $rc = 254 ] && [ -z "$out" ]; ok $? "-p declines read-only media, for 10.9's own driver, though told writable (rc $rc)"
 out=$("$D/vintagefs_hfs.util" -p "$Z" removable writable); rc=$?
 [ $rc = 254 ] && [ -z "$out" ]; ok $? "-p declines a disk of zeros (rc $rc)"
 "$D/vintagefs_hfs.util" -p "$C" removable >/dev/null; rc=$?
