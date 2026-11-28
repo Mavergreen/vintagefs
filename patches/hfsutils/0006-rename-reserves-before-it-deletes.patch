@@ -1,0 +1,22 @@
+libhfs: make room for a renamed record before deleting the old one
+
+hfs_rename deleted the source catalog record, then inserted the destination: when the insert needed a
+new node and the catalog could neither find one nor grow (a full volume), the file or folder was
+gone, and the rename said EIO. hfs_create and hfs_mkdir already ask bt_space first; so does this now.
+
+diff --git a/libhfs/hfs.c b/libhfs/hfs.c
+index b32f899..d00d1f8 100644
+--- a/libhfs/hfs.c
++++ b/libhfs/hfs.c
+@@ -1406,6 +1406,11 @@ int hfs_rename(hfsvol *vol, const char *srcpath, const char *dstpath)
+   if (vol->flags & HFS_VOL_READONLY)
+     ERROR(EROFS, 0);
+ 
++  /* room for the destination record, before the source record goes */
++
++  if (bt_space(&vol->cat, 1) == -1)
++    goto fail;
++
+   /* change volume name */
+ 
+   if (dstid == HFS_CNID_ROOTPAR)

@@ -326,6 +326,32 @@ static void sync_reaches_disk(void) {
   done(fs, img);
 }
 
+/* a full volume whose catalog cannot grow: a rename that needs a new catalog node fails, and loses nothing */
+static void rename_on_a_full_catalog(void) {
+  char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
+  static unsigned char big[65536]; uint64_t fh; struct stat st; char name[64], longer[64];
+  CHECK_EQ(hfsfs_create(fs, "/fill", &fh), 0);
+  for (off_t at = 0; hfsfs_write(fs, fh, big, sizeof big, at) == (ssize_t)sizeof big; at += sizeof big) {}
+  hfsfs_release(fs, fh);
+  int made = 0;
+  for (; made < 5000; made++) {
+    snprintf(name, sizeof name, "/%04d", made);
+    if (hfsfs_create(fs, name, &fh) != 0) break;
+    hfsfs_release(fs, fh);
+  }
+  CHECK(made > 0 && made < 5000);
+  int refused = 0;
+  for (int i = 0; i < made; i++) {
+    snprintf(name, sizeof name, "/%04d", i);
+    snprintf(longer, sizeof longer, "/%04d renamed to a longer name", i);
+    int r = hfsfs_rename(fs, name, longer);
+    if (r == 0) CHECK_EQ(hfsfs_getattr(fs, longer, &st), 0);
+    else { refused++; CHECK_EQ(r, -ENOSPC); CHECK_EQ(hfsfs_getattr(fs, name, &st), 0); }
+  }
+  CHECK(refused > 0);  /* the catalog did fill */
+  done(fs, img);
+}
+
 /* modification times: set, left alone, or now, in both encodings FUSE may use (macOS's -1/-2 and Linux's) */
 static void times(void) {
   char img[1024]; hfsfs *fs = fresh(img, sizeof img, 800 * 1024); if (!fs) return;
@@ -352,6 +378,6 @@ static void times(void) {
 
 int main(void) {
   files_and_folders(); names_and_listing(); renames(); writes_past_the_end_and_truncate(); finder_info();
-  resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk();
+  resource_fork(); full_volume(); clean_bit_rules(); times(); clean_bit_last(); sync_reaches_disk(); rename_on_a_full_catalog();
   return CHECK_DONE();
 }
