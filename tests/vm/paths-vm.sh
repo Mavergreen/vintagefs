@@ -193,10 +193,11 @@ out=$(hdiutil verify classic-800k.image 2>&1) && ok "verify classic-800k.image" 
 out=$(hdiutil verify badsum-800k.image 2>&1) && no "verify badsum-800k.image passed: $out" || ok "verify badsum-800k.image fails: $(echo "$out" | tail -n 1)"
 
 if [ "$(stat -f %Su /dev/console)" = "$(id -un)" ]; then
-  # platform: 10.9's DiskImageMounter claims Disk Copy's type codes, not the .image extension
+  # platform: 10.9's DiskImageMounter claims Disk Copy's type codes, not the .image extension; when it fails it leaves an
+  #           alert on the console until someone dismisses it, so a failed open quits it
   cp classic-800k.image "$O/double-click.image"; finder_info "$O/double-click.image" dImgdCpy; open "$O/double-click.image"; n=0
   while [ $n -lt 30 ] && ! [ -f /Volumes/CLASSIC/hello.txt ]; do sleep 1; n=$((n + 1)); done
-  if grep -qx "classic hfs check" /Volumes/CLASSIC/hello.txt 2>/dev/null; then ok "open (double-click) mounts it at /Volumes/CLASSIC"; else no "open did not mount it in 30 s"; fi
+  if grep -qx "classic hfs check" /Volumes/CLASSIC/hello.txt 2>/dev/null; then ok "open (double-click) mounts it at /Volumes/CLASSIC"; else no "open did not mount it in 30 s"; killall DiskImageMounter 2>/dev/null; fi
   detach_all
 else echo "skip: double-click needs the VM's console user logged in"; fi
 
