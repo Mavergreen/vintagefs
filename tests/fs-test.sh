@@ -26,7 +26,7 @@ $CC -std=gnu99 -D_DARWIN_C_SOURCE -w -O1 $VF_HFSCK_CFLAGS $VF_HFS_CFLAGS -Dask=v
   -o "$D/obj/ck-util.o" || exit 1
 # shellcheck disable=SC2086
 $CC -std=c11 -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror -Wno-unused-parameter -DVF_FS_TEST_DROP -I"$R/src" -I"$VF_HFS_INC" \
-  "$R"/src/fs/main.c "$R"/src/fs/drop.c "$R"/tests/fs/fuse_stub.c "$R"/src/hfs/*.c $objs "$D/obj/ck-util.o" \
+  "$R"/src/fs/main.c "$R"/src/fs/drop.c "$R"/src/fs/ready.c "$R"/tests/fs/fuse_stub.c "$R"/src/hfs/*.c $objs "$D/obj/ck-util.o" \
   -o "$D/vintagefs-fs" || exit 1
 for n in vintagefs_hfs.util fsck_vintagefs_hfs mount_vintagefs_hfs bogus.util; do cp "$D/vintagefs-fs" "$D/$n"; done
 

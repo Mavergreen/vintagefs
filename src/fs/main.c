@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include "drop.h"
 #include "fuse_ops.h"
+#include "ready.h"
 #include "hfs/check.h"
 #include "hfs/hfsfs.h"
 #include "hfs/probe.h"
@@ -162,19 +163,17 @@ static int drop(void) {
 }
 
 /* until MNT holds this disk's mount (fsname /dev/BSD) or the server exits: 0 mounted, else non-zero */
-static int wait_mounted(pid_t server, const char *mnt, const char *bsd) {
-  char want[80]; struct statfs sf; int st;
+/* platform: once the server says it serves, the mount is there to be seen; DiskArbitration looks for it as soon as
+ *           this exits */
+static int seen_mounted(const char *mnt, const char *bsd) {
+  char want[80]; struct statfs sf;
   snprintf(want, sizeof want, "/dev/%s", bsd);
-  for (int i = 0; i < MOUNT_WAIT_S * 10; i++) {
-    if (statfs(mnt, &sf) == 0 && strcmp(sf.f_mntfromname, want) == 0) return 0;
-    if (waitpid(server, &st, WNOHANG) == server) return WIFEXITED(st) && WEXITSTATUS(st) ? WEXITSTATUS(st) : 1;
+  for (int i = 0; i < 50; i++) {
+    if (statfs(mnt, &sf) == 0 && strcmp(sf.f_mntfromname, want) == 0) return 1;
     struct timespec t = { 0, 100 * 1000 * 1000 };
     nanosleep(&t, NULL);
   }
-  syslog(LOG_NOTICE, "mount %s: not mounted after %d s; stopping its server", bsd, MOUNT_WAIT_S);
-  kill(server, SIGKILL);
-  waitpid(server, &st, 0);
-  return 1;
+  return 0;
 }
 
 /* spec: 2026-11-27-vintagefs-design.md -- a server that fails after the mount (root's, after the drop) leaves the kernel's mount
@@ -217,7 +216,7 @@ static int mount_role(int argc, char **argv, int by_hand) {
     if (dup2(fd, 3) < 0) return 1;
     close(fd);
   }
-  struct vf_mount m = { "/dev/fd/3", mnt, bsd, ro, 0, NULL };
+  struct vf_mount m = { "/dev/fd/3", mnt, bsd, ro, 0, NULL, -1 };
   int root = as_root();
 #ifdef VF_FS_TEST_DROP
   by_hand = 1;
@@ -235,16 +234,26 @@ static int mount_role(int argc, char **argv, int by_hand) {
   if (by_hand) return vf_fuse_main(&m) ? 1 : 0;
   /* platform: DiskArbitration waits for the mount program to exit, then looks for the mount: the server stays behind,
    *           and this returns once the mount is there */
+  /* spec: 2026-11-27-vintagefs-design.md -- the server says when it serves (ready.h): asking the kernel instead blocks
+   *       on a mount whose server is failing (macFUSE's 60 s timeout), then reports that dead mount as there */
+  int ready[2];
+  if (vf_ready_pipe(ready) != 0) return 1;
   pid_t server = fork();
-  if (server < 0) return 1;
+  if (server < 0) { close(ready[0]); close(ready[1]); return 1; }
   if (server == 0) {
+    close(ready[0]); m.ready_fd = ready[1];
     setsid();
     int null = open("/dev/null", O_RDWR);
     if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); if (null > 3) close(null); }
     _exit(vf_fuse_main(&m) ? 1 : 0);
   }
-  close(3);
-  int r = wait_mounted(server, mnt, bsd);
+  close(3); close(ready[1]);
+  int r = vf_ready_wait(server, ready[0], MOUNT_WAIT_S);
+  if (r) syslog(LOG_NOTICE, "mount %s: its server stopped, or said nothing for %d s", bsd, MOUNT_WAIT_S);
+  else if (!seen_mounted(mnt, bsd)) {
+    syslog(LOG_NOTICE, "mount %s: its server serves, but the mount is not there; stopping it", bsd);
+    kill(server, SIGKILL); waitpid(server, NULL, 0); r = 1;
+  }
   if (r) drop_dead_mount(bsd);
   syslog(LOG_NOTICE, "mount %s: %s", bsd, r ? "failed" : "mounted");
   return r;

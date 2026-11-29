@@ -16,6 +16,7 @@
 #include "hfs/devopen.h"
 #include "trust.h"
 #include "fuse_ops.h"
+#include "ready.h"
 
 /* platform: Mavergreen macFUSE's libfuse 3, the framework it loads and the helper it runs, at the paths it names */
 #define LIBFUSE "/usr/local/lib/libfuse3.4.dylib"
@@ -28,6 +29,7 @@ static struct fuse_context *(*p_context)(void);
 
 static hfsfs *g_fs;
 static int g_served;
+static int g_ready = -1;
 static int (*g_drop)(void);
 static const char *g_device;  /* set when root mounts: the volume is opened after the drop */
 static int g_readonly;
@@ -148,15 +150,18 @@ static void *op_init(struct fuse_conn_info *conn, struct fuse_config *cfg) {
   g_served = 1;
   /* spec: 2026-11-27-vintagefs-hfs plan Task 5 -- root mounts, then serves as _vintagefs: the device and the volume are
    *       open already, and no request has been answered yet */
-  if (g_drop && g_drop() != 0) { p_exit(p_context()->fuse); return NULL; }
+  if (g_drop && g_drop() != 0) { close(g_ready); g_ready = -1; p_exit(p_context()->fuse); return NULL; }
   /* spec: 2026-11-27-vintagefs-design.md -- root reads nothing past the MDB: libhfs parses the volume only now */
   if (g_device) {
     int r = hfsfs_open(g_device, g_readonly, &g_fs);
     if (r < 0) {
       syslog(LOG_ERR, "%s: %s; unmounting", g_device, strerror(-r));
+      close(g_ready); g_ready = -1;
       p_exit(p_context()->fuse);
+      return NULL;
     }
   }
+  vf_ready_say(g_ready); g_ready = -1;
   return NULL;
 }
 
@@ -221,6 +226,7 @@ int vf_fuse_main(const struct vf_mount *m) {
   const char *device = m->device;
   int readonly = m->readonly;
   g_drop = m->drop;
+  g_ready = m->ready_fd;
   if (load_libfuse() != 0) return 1;
   char vn[160], evn[330], ebsd[80], opts[600];
   int r;

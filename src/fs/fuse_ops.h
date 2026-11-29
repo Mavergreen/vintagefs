@@ -10,6 +10,8 @@ struct vf_mount {
   int readonly;            /* also read-only, whatever this says, when the volume was not unmounted cleanly */
   int allow_other;         /* a mount by root, for every user */
   int (*drop)(void);       /* when set, called once mounted and before the first request; non-zero stops serving */
+  int ready_fd;            /* when >= 0: written once the volume is open and served, closed unwritten if it fails
+                            * (ready.h) */
 };
 
 /* mounts M->device at M->mountpoint and serves it, in the foreground, until it is unmounted. 0, or non-zero if it
