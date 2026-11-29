@@ -336,6 +336,11 @@ static void leaf_record(struct v *v, struct tree *t, unsigned n, const unsigned 
   if (type == 1) { c->val = be16(d + 4); c->id = be32(d + 6); }
   else if (type == 2) {
     c->id = be32(d + 20);
+    /* platform: filStBlk and filRStBlk are reserved in practice: classic Mac OS writes 0, and Disk First Aid and
+     *           10.9's fsck_hfs both refuse anything else */
+    if (be16(d + 24) || be16(d + 34))
+      problem(v, "Reserved fields in the catalog record of file %u have incorrect data (first blocks %u and %u)", c->id,
+              be16(d + 24), be16(d + 34));
     c->lg[0] = be32(d + 26); c->py[0] = be32(d + 30); c->lg[1] = be32(d + 36); c->py[1] = be32(d + 40);
     for (int f = 0; f < 2; f++)
       for (int i = 0; i < 3; i++) { c->first[f][i].start = be16(d + 74 + 12 * f + 4 * i); c->first[f][i].count = be16(d + 76 + 12 * f + 4 * i); }

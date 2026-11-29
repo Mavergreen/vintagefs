@@ -126,6 +126,11 @@ static void damage(void) {
     /* platform: "Doc"'s key is 10 bytes (libhfs pads its length byte to 9), its parent ID 2 bytes in */
     { "a file in a folder that is not there", doc - 10 + 2, 4, 9999, "parent" },
     { "a record out of order", other - 5, 1, 'A', "out of order" },
+    /* spec: 2026-11-27-vintagefs-design.md -- the emulator gate: Mac OS 9's Disk First Aid requires a file record's
+     *       filStBlk (data 24) and filRStBlk (data 34) to be 0 ("Reserved fields in the catalog record have incorrect
+     *       data"), as 10.9's fsck_hfs does */
+    { "a file's data first-block field set", doc + 24, 2, 5, "Reserved fields" },
+    { "a file's resource first-block field set", doc + 34, 2, 5, "Reserved fields" },
   };
   (void)alblst;
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

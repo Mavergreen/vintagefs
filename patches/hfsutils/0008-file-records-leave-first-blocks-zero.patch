@@ -1,0 +1,20 @@
+libhfs: leave a file record's filStBlk and filRStBlk 0
+
+f_flush copied each fork's first extent into them. Classic Mac OS writes 0 there, and Disk First Aid
+(Mac OS 9) and 10.9's fsck_hfs both report anything else as "Reserved fields in the catalog record
+have incorrect data", so every file libhfs wrote failed their checks. f_new already starts them at 0.
+
+diff --git a/libhfs/file.c b/libhfs/file.c
+index 0ba8076..55b7298 100644
+--- a/libhfs/file.c
++++ b/libhfs/file.c
+@@ -562,9 +562,6 @@ int f_flush(hfsfile *file)
+     {
+       node n;
+ 
+-      file->cat.u.fil.filStBlk  = file->cat.u.fil.filExtRec[0].xdrStABN;
+-      file->cat.u.fil.filRStBlk = file->cat.u.fil.filRExtRec[0].xdrStABN;
+-
+       if (v_catsearch(vol, file->parid, file->name, 0, 0, &n) <= 0 ||
+ 	  v_putcatrec(&file->cat, &n) == -1)
+ 	goto fail;

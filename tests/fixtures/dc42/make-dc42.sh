@@ -12,6 +12,7 @@ k=800
 dd if=/dev/zero of="$W/raw$k" bs=1024 count=$k 2>/dev/null
 hformat -l CLASSIC "$W/raw$k" >/dev/null
 hmount "$W/raw$k" >/dev/null; hcopy -r "$W/hello.txt" :hello.txt; humount
+python3 -I "$H/zero-first-blocks.py" "$W/raw$k" >/dev/null
 cp "$W/raw800" "$OUT/raw800k.hfs"
 python3 -I "$H/mkdc42.py" "$W/raw800" "$OUT/classic-800k.image" CLASSIC 1 0
 python3 -I "$H/mkdc42.py" "$W/raw800" "$OUT/classic-800k-tags.image" CLASSIC 1 12
