@@ -1,0 +1,1 @@
+A classic HFS volume that cannot be served no longer leaves a dead mount behind when it is mounted before anyone logs in.

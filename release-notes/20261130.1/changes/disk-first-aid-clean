@@ -1,0 +1,1 @@
+Classic HFS volumes that vintagefs writes now pass Mac OS's Disk First Aid; before, every file it wrote carried a value in a field Mac OS requires to be zero.
