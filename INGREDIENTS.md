@@ -31,6 +31,10 @@ shipped, and CI does not use it. It goes away when clang22 carries compiler-rt's
 
 - self-upstream-date
 
+## Trust
+
+- trust: none: filesystem; no TLS
+
 ## Conformance deviations
 
 - install-path:Library/Plug-ins/DiskImages/VintageImages.plugin*: DiskImages.framework loads CFPlugIns only from Library/Plug-ins/DiskImages; the manifest's outside lists the bundle, so uninstall removes it
